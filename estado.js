@@ -1,0 +1,367 @@
+// Estado do app: sessão, carteira, fila de eventos e sincronização (contrato, seções 2, 3 e 7).
+//
+// Regra central "sem sinal primeiro": toda ação do vendedor vira um EVENTO gravado na fila do aparelho
+// (IndexedDB) na hora. A carteira que a tela mostra = carteira recebida do servidor + eventos ainda na fila
+// aplicados por cima. Assim nada se perde sem sinal e o que está na fila aparece marcado "na fila".
+import { chamar, codigoErro, mensagemErro } from './api.js';
+import { criarBancoIDB, criarBancoMemoria } from './db.js';
+import { LOTE_MAX, TETO_ATIVOS, VIDA_UTIL_DIAS, META_SEMANA_PADRAO } from './config.js';
+import { uuid, isoLocal, somarDiasUteis, quandoCurto, cpfMascarado } from './util.js';
+
+export const E = {
+  db: null,
+  demo: false,
+  aparelhoId: '',
+  sessao: null,          // {token, expira_em, vendedor:{chave,nome,unidade,meta_semana}}
+  carteiraServidor: [],
+  resumo: {},
+  avisos: [],
+  avisosLocais: [],       // avisos que o próprio app gera a partir do motivo do servidor (ex.: CPF não gravado)
+  fila: [],
+  ultimoSync: null,      // ISO do último sync bem-sucedido
+  ultimoErro: '',        // texto do último erro de envio (para a tela Eu)
+  sincronizando: false,
+  precisaSenha: false,   // token_expirado: pede a senha de novo SEM apagar a fila
+  bairros: [],           // últimos bairros usados (mais recente primeiro)
+  canal: 'Externo (rua)',
+  ultimaChave: '',
+};
+
+const VISIVEIS = new Set(['ativo', 'conflito', 'fechou', 'venda_confirmada']);
+export const MEIOS = { visita: 'Visita', whatsapp: 'WhatsApp', ligacao: 'Ligação' };
+export const TEMPS = { quente: 'Quente', morno: 'Morno', frio: 'Frio' };
+export const MOTIVOS_PERDA = [
+  'Não tenho dinheiro agora', 'No momento não quer', 'Vai pensar', 'Vai ver com o cônjuge/terceiro',
+  'Está muito caro', 'Insegurança em passar os dados', 'Teve experiência ruim com o produto',
+  'Não oferecemos o serviço que quer', 'Não retornou', 'Fora da região', 'Já tem o cadastro',
+  'Já tem convênio', 'Outro (descrever)',
+];
+export const MOTIVO_OUTRO = 'Outro (descrever)';
+const TEXTO_RECUSA = {
+  telefone_invalido: 'Telefone inválido',
+  lead_de_outro: 'Este lead é de outro vendedor',
+  lead_nao_existe: 'Este lead não existe no servidor',
+};
+export const textoRecusa = (m) => TEXTO_RECUSA[m] || (m ? String(m).replace(/_/g, ' ') : 'Recusado pelo servidor');
+
+// ---------- ouvintes (a tela se redesenha quando o estado muda) ----------
+const ouvintes = new Set();
+export const aoMudar = (fn) => ouvintes.add(fn);
+let cache = null;
+function mudou() { cache = null; ouvintes.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } }); }
+
+// ---------- início ----------
+export async function iniciar({ demo = false, dadosDemo = null } = {}) {
+  E.demo = demo;
+  E.db = demo ? criarBancoMemoria(dadosDemo?.kv || {}, dadosDemo?.fila || []) : criarBancoIDB();
+  let aparelho = await E.db.get('aparelho_id');
+  if (!aparelho) { aparelho = uuid(); await E.db.set('aparelho_id', aparelho); }
+  E.aparelhoId = aparelho;
+  E.sessao = (await E.db.get('sessao')) || null;
+  E.carteiraServidor = (await E.db.get('carteira')) || [];
+  E.resumo = (await E.db.get('resumo')) || {};
+  E.avisos = (await E.db.get('avisos')) || [];
+  E.avisosLocais = (await E.db.get('avisos_locais')) || [];
+  E.ultimoSync = (await E.db.get('ultimo_sync')) || null;
+  E.bairros = (await E.db.get('bairros')) || [];
+  E.canal = (await E.db.get('canal')) || 'Externo (rua)';
+  E.ultimaChave = (await E.db.get('ultima_chave')) || '';
+  E.precisaSenha = !!(await E.db.get('precisa_senha'));
+  E.fila = await E.db.filaTodos();
+  mudou();
+}
+
+async function recarregarFila() { E.fila = await E.db.filaTodos(); }
+
+export const pendentes = () => E.fila.filter((e) => e._status !== 'recusado');
+export const recusados = () => E.fila.filter((e) => e._status === 'recusado');
+
+// ---------- carteira = servidor + fila ----------
+function textoEvento(ev) {
+  switch (ev.tipo) {
+    case 'lead_novo': return 'Lead anotado';
+    case 'contato': return `${MEIOS[ev.meio] || 'Contato'} · ${ev.falou ? 'falou com o cliente' : 'não falou com o cliente'}${ev.obs ? ` · ${ev.obs}` : ''}`;
+    case 'cheguei': return 'Cheguei no endereço';
+    case 'agendar': return `Retorno marcado: ${quandoCurto(ev.voltar_em)} · ${(MEIOS[ev.voltar_tipo] || '').toLowerCase()}`;
+    case 'temperatura': return `Temperatura: ${TEMPS[ev.temperatura] || ev.temperatura}`;
+    case 'desfecho':
+      if (ev.desfecho === 'fechou') return 'Fechou · aguardando CPF no CTN';
+      if (ev.desfecho === 'perdido') return `Perdido · ${ev.motivo_perda === MOTIVO_OUTRO ? ev.motivo_texto : ev.motivo_perda}`;
+      return 'Não achei';
+    case 'editar': return 'Dados corrigidos';
+    default: return ev.tipo;
+  }
+}
+
+function leadDoEvento(ev) {
+  const agora = new Date();
+  return {
+    lead_id: ev.lead_id, nome: ev.nome, telefone: ev.telefone, bairro: ev.bairro, endereco: ev.endereco || '',
+    lat: ev.lat ?? null, lng: ev.lng ?? null, temperatura: ev.temperatura, status: 'ativo',
+    voltar_em: ev.voltar_em || null, voltar_tipo: ev.voltar_tipo || null, dias_sem_contato: 0,
+    vence_em: isoLocal(somarDiasUteis(agora, VIDA_UTIL_DIAS)), dias_para_vencer: VIDA_UTIL_DIAS,
+    cpf_mascarado: ev.cpf ? cpfMascarado(ev.cpf) : '', autorizou_contato: !!ev.autorizou_contato,
+    criado_em: ev.em, dependentes: ev.dependentes ?? '', necessidade: ev.necessidade || '', historico: [],
+  };
+}
+
+function aplicar(l, ev) {
+  switch (ev.tipo) {
+    case 'contato':
+      if (ev.falou) { l.dias_sem_contato = 0; l.dias_para_vencer = VIDA_UTIL_DIAS; l.vence_em = isoLocal(somarDiasUteis(new Date(), VIDA_UTIL_DIAS)); }
+      break;
+    case 'agendar': l.voltar_em = ev.voltar_em; l.voltar_tipo = ev.voltar_tipo; break;
+    case 'temperatura': l.temperatura = ev.temperatura; break;
+    case 'desfecho':
+      if (ev.desfecho === 'fechou') l.status = 'fechou';
+      else if (ev.desfecho === 'perdido') l.status = ev.motivo_perda === 'Já tem o cadastro' ? 'encerrado' : 'perdido';
+      else l.status = 'encerrado';
+      break;
+    case 'editar': {
+      const c = { ...(ev.campos || {}) };
+      if (c.cpf) { l.cpf_mascarado = cpfMascarado(c.cpf); delete c.cpf; }
+      Object.assign(l, c);
+      break;
+    }
+    default: break;
+  }
+}
+
+export function carteira() {
+  if (cache) return cache;
+  const mapa = new Map();
+  for (const l of E.carteiraServidor) mapa.set(l.lead_id, { ...l, historico: [...(l.historico || [])], _pend: 0 });
+  for (const ev of E.fila) {
+    const recusado = ev._status === 'recusado';
+    let l = mapa.get(ev.lead_id);
+    if (ev.tipo === 'lead_novo') {
+      if (!l) { l = leadDoEvento(ev); mapa.set(ev.lead_id, l); l._pend = 0; }
+      if (recusado) { l._recusado = ev._motivo || 'recusado'; l._seqNovo = ev.seq; }
+      else l._pend++;
+      l.historico.unshift({ em: ev.em, tipo: ev.tipo, texto: textoEvento(ev), _fila: true });
+      continue;
+    }
+    if (!l || recusado) continue;
+    aplicar(l, ev);
+    l._pend++;
+    l.historico.unshift({ em: ev.em, tipo: ev.tipo, texto: textoEvento(ev), _fila: true });
+  }
+  const lista = [...mapa.values()].filter((l) => VISIVEIS.has(l.status) || l._recusado);
+  for (const l of lista) l.historico.sort((a, b) => new Date(b.em) - new Date(a.em));
+  cache = lista;
+  return lista;
+}
+
+export const lead = (id) => carteira().find((l) => l.lead_id === id) || null;
+export const ativos = () => carteira().filter((l) => (l.status === 'ativo' || l.status === 'conflito') && !l._recusado);
+export const teto = () => Number(E.resumo.teto) || TETO_ATIVOS;
+export const metaSemana = () => Number(E.resumo.meta_semana) || Number(E.sessao?.vendedor?.meta_semana) || META_SEMANA_PADRAO;
+
+// ---------- registrar ações (sempre na fila primeiro) ----------
+let syncLogo = null;
+export async function registrar(tipo, campos, { gps = null } = {}) {
+  const ev = { evento_id: uuid(), tipo, em: isoLocal(), ...campos };
+  if (gps) ev.gps = gps;
+  await E.db.filaAdd(ev);
+  await recarregarFila();
+  mudou();
+  // Tenta enviar logo depois (sem travar a tela); se não houver sinal, fica para o próximo ciclo.
+  clearTimeout(syncLogo);
+  syncLogo = setTimeout(() => sincronizar('acao'), 1500);
+  return ev;
+}
+
+export async function lembrarBairro(b) {
+  const nome = String(b || '').trim();
+  if (!nome) return;
+  E.bairros = [nome, ...E.bairros.filter((x) => x.toLowerCase() !== nome.toLowerCase())].slice(0, 8);
+  await E.db.set('bairros', E.bairros);
+}
+
+export async function lembrarCanal(c) { E.canal = c; await E.db.set('canal', c); }
+
+/** Descartar um item recusado. Se for um lead novo, leva junto os eventos dele. */
+export async function descartar(seq) {
+  const ev = E.fila.find((e) => e.seq === seq);
+  if (!ev) return;
+  const levar = ev.tipo === 'lead_novo' ? E.fila.filter((e) => e.lead_id === ev.lead_id) : [ev];
+  for (const e of levar) await E.db.filaDel(e.seq);
+  await recarregarFila();
+  mudou();
+}
+
+/** Corrigir um lead novo recusado: o mesmo item ganha novo evento_id e volta para a fila (mantém a ordem). */
+export async function corrigirLeadNovo(seq, campos) {
+  const ev = E.fila.find((e) => e.seq === seq);
+  if (!ev) return;
+  const novo = { ...ev, ...campos, evento_id: uuid(), _status: undefined, _motivo: undefined };
+  delete novo._status; delete novo._motivo;
+  await E.db.filaPut(novo);
+  // Eventos do mesmo lead recusados porque o lead não existia voltam para a fila.
+  for (const e of E.fila) {
+    if (e.seq !== seq && e.lead_id === ev.lead_id && e._status === 'recusado' && e._motivo === 'lead_nao_existe') {
+      const r = { ...e, evento_id: uuid() }; delete r._status; delete r._motivo;
+      await E.db.filaPut(r);
+    }
+  }
+  await recarregarFila();
+  mudou();
+  sincronizar('corrigir');
+}
+
+// ---------- login / sessão ----------
+const MSG_LOGIN = {
+  senha_errada: 'Senha errada. Confira e tente de novo.',
+  sem_senha: 'Seu líder ainda não criou sua senha. Peça a ele.',
+  vendedor_inativo: 'Esta chave não está ativa. Fale com seu líder.',
+  aparelho_diferente: 'Este celular não está liberado. Peça ao seu líder.',
+  token_expirado: 'Sua sessão venceu. Digite a senha de novo.',
+  sem_rede: 'Sem internet. Para entrar precisa de sinal.',
+  ocupado: 'O servidor está ocupado. Tente de novo em instantes.',
+};
+// Vale a mensagem do servidor quando houver (ex.: 5 senhas erradas = esperar 15 min); aparelho diferente usa sempre o texto combinado.
+export const mensagemLogin = (resp) => {
+  const cod = codigoErro(resp);
+  if (cod === 'aparelho_diferente' || cod === 'sem_rede') return MSG_LOGIN[cod];
+  return mensagemErro(resp) || MSG_LOGIN[cod] || 'Não deu para entrar. Tente de novo.';
+};
+
+export async function entrar(chave, senha) {
+  const vendedor = String(chave || '').trim().toUpperCase();
+  // Fila de outra pessoa neste celular? Não mistura: primeiro envia a dela.
+  const dono = await E.db.get('dono_fila');
+  if (E.fila.length && dono && dono !== vendedor) {
+    return { ok: false, erro: { codigo: 'fila_de_outro', mensagem: `Este celular ainda tem itens de ${dono} para enviar. Entre com ${dono} primeiro.` } };
+  }
+  if (E.demo) return { ok: false, erro: { codigo: 'demo', mensagem: 'Modo demonstração: não entra no servidor.' } };
+  const resp = await chamar('login', { vendedor, senha: String(senha || ''), aparelho_id: E.aparelhoId });
+  if (!resp.ok) return resp;
+  E.sessao = { token: resp.token, expira_em: resp.expira_em, vendedor: resp.vendedor || { chave: vendedor } };
+  E.precisaSenha = false;
+  E.ultimaChave = vendedor;
+  await E.db.set('sessao', E.sessao);
+  await E.db.set('precisa_senha', false);
+  await E.db.set('ultima_chave', vendedor);
+  await E.db.set('dono_fila', vendedor);
+  mudou();
+  sincronizar('login');
+  return resp;
+}
+
+/** Sair só com a fila vazia (nada pode ficar sem enviar). */
+export async function sair() {
+  if (E.fila.length) return false;
+  await E.db.limparConta(['aparelho_id', 'ultima_chave', 'sessao_lider']); // sessão do líder é separada
+  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [] });
+  mudou();
+  return true;
+}
+
+// ---------- checar telefone (antes de salvar) ----------
+export async function checarTelefone(telefone) {
+  if (E.demo || !E.sessao || E.precisaSenha || !navigator.onLine) return null;
+  const resp = await chamar('checar_telefone', { token: E.sessao.token, telefone }, { timeoutMs: 8000 });
+  if (!resp.ok) {
+    if (codigoErro(resp) === 'token_expirado') await pedirSenha();
+    return null;
+  }
+  return resp; // {situacao, lead_id?}
+}
+
+async function pedirSenha() {
+  E.precisaSenha = true;
+  await E.db.set('precisa_senha', true);
+  mudou();
+}
+
+// ---------- sincronização ----------
+const limpar = (ev) => { const o = {}; for (const [k, v] of Object.entries(ev)) if (k !== 'seq' && !k.startsWith('_')) o[k] = v; return o; };
+let tentarDeNovo = null;
+
+export async function sincronizar(origem = '') {
+  if (E.demo || !E.sessao || E.precisaSenha || E.sincronizando) return;
+  if (!navigator.onLine) { E.ultimoErro = 'Sem sinal. Os itens ficam guardados no celular.'; mudou(); return; }
+  E.sincronizando = true;
+  mudou();
+  try {
+    for (let volta = 0; volta < 20; volta++) {
+      const lote = pendentes().slice(0, LOTE_MAX);
+      const resp = await chamar('sync', { token: E.sessao.token, eventos: lote.map(limpar) }, { timeoutMs: 60000 });
+      if (!resp.ok) {
+        const cod = codigoErro(resp);
+        if (cod === 'token_expirado') { await pedirSenha(); E.ultimoErro = 'Sessão venceu. Digite a senha de novo.'; return; }
+        if (cod === 'ocupado') {
+          E.ultimoErro = 'Servidor ocupado. Tentando de novo.';
+          clearTimeout(tentarDeNovo);
+          tentarDeNovo = setTimeout(() => sincronizar('ocupado'), 15000);
+          return;
+        }
+        // dados_invalidos, pedido_invalido, planilha_mudou, interno...: nada sai da fila; tenta no próximo ciclo.
+        E.ultimoErro = mensagemErro(resp) || 'Não deu para enviar agora. Tentamos de novo.';
+        return;
+      }
+      const progresso = await aplicarResultados(lote, resp.resultados || []);
+      if (Array.isArray(resp.carteira)) { E.carteiraServidor = resp.carteira; await E.db.set('carteira', resp.carteira); }
+      if (resp.resumo) { E.resumo = resp.resumo; await E.db.set('resumo', resp.resumo); }
+      if (Array.isArray(resp.avisos)) { E.avisos = resp.avisos; await E.db.set('avisos', resp.avisos); }
+      E.ultimoSync = isoLocal();
+      E.ultimoErro = '';
+      await E.db.set('ultimo_sync', E.ultimoSync);
+      if (resp.servidor_em) await E.db.set('servidor_em', resp.servidor_em);
+      cache = null;
+      if (!pendentes().length || !progresso) break;
+    }
+  } finally {
+    E.sincronizando = false;
+    mudou();
+  }
+}
+
+/**
+ * O servidor aceita o evento mas avisa no `motivo` quando o CPF não entrou (cpf_nao_gravado / cpf_invalido_descartado).
+ * O vendedor vê um aviso em Meu dia até mandar o CPF de novo e ele ser gravado. O CPF em si nunca entra no aviso.
+ */
+function avisoCpf(locais, leadId, motivo) {
+  const resto = locais.filter((a) => a.lead_id !== leadId);
+  const nome = (lead(leadId) || {}).nome || 'um lead';
+  if (/cpf_nao_gravado/.test(motivo)) resto.push({ tipo: 'cpf_nao_gravado', lead_id: leadId, texto: `O CPF de ${nome} não foi gravado. Abra a ficha e anote de novo.` });
+  else if (/cpf_invalido_descartado/.test(motivo)) resto.push({ tipo: 'cpf_nao_gravado', lead_id: leadId, texto: `O CPF de ${nome} veio inválido e foi descartado. Confira e anote de novo.` });
+  return resto.slice(-20);
+}
+
+/** Aplica os resultados: aceito/mesclado/duplicado saem da fila; recusado fica marcado com o motivo. */
+async function aplicarResultados(lote, resultados) {
+  const porId = new Map(resultados.map((r) => [r.evento_id, r]));
+  const trocaLead = new Map(); // lead_id do aparelho -> lead_id do servidor (mesclado em lead antigo)
+  let progresso = false;
+  let locais = [...E.avisosLocais];
+  for (const ev of lote) {
+    const r = porId.get(ev.evento_id);
+    if (!r) continue; // sem resposta para este: fica na fila e vai de novo (o servidor é idempotente)
+    if (r.status === 'aceito' || r.status === 'mesclado' || r.status === 'duplicado' || r.status === 'conflito') {
+      // conflito = lead criado, aguardando o líder (a carteira do servidor mostra o status).
+      progresso = true;
+      await E.db.filaDel(ev.seq);
+      if (ev.tipo === 'lead_novo' && r.lead_id && r.lead_id !== ev.lead_id) trocaLead.set(ev.lead_id, r.lead_id);
+      if (ev.cpf) locais = avisoCpf(locais, r.lead_id || ev.lead_id, String(r.motivo || ''));
+    } else if (r.status === 'recusado') {
+      progresso = true;
+      await E.db.filaPut({ ...ev, _status: 'recusado', _motivo: r.motivo || 'recusado' });
+    }
+    // 'erro' (falha interna do servidor) ou status desconhecido: fica na fila e vai de novo no próximo sync.
+  }
+  if (JSON.stringify(locais) !== JSON.stringify(E.avisosLocais)) { E.avisosLocais = locais; await E.db.set('avisos_locais', locais); }
+  await recarregarFila();
+  if (trocaLead.size) {
+    // Lead anotado de novo sem sinal virou contato no lead antigo (R2): os próximos eventos passam para o lead antigo.
+    for (const ev of E.fila) {
+      const novo = trocaLead.get(ev.lead_id);
+      if (!novo) continue;
+      const r = { ...ev, lead_id: novo };
+      if (ev._status === 'recusado' && ev._motivo === 'lead_nao_existe') { r.evento_id = uuid(); delete r._status; delete r._motivo; }
+      await E.db.filaPut(r);
+    }
+    await recarregarFila();
+  }
+  return progresso;
+}

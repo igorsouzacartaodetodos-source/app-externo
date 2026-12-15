@@ -1,0 +1,48 @@
+// Service worker do app do externo.
+// - Guarda o app no aparelho (cache com a versão no nome; ao trocar a versão, apaga os caches antigos).
+// - Chamadas à API (POST /api ou o Apps Script) vão SEMPRE pela rede: nunca entram no cache.
+// - Ao mudar qualquer arquivo do app, mudar CACHE aqui e VERSAO no config.js.
+const CACHE = 'cdt-externo-v0.2.0';
+const ARQUIVOS = [
+  './', 'index.html', 'app.css', 'app.js', 'estado.js', 'telas.js', 'api.js', 'db.js', 'util.js', 'icones.js',
+  'config.js', 'demo.js', 'lider.js', 'lider-demo.js', 'lider.css', 'manifest.webmanifest', 'icone.svg', 'icone-192.png', 'icone-512.png',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((nomes) => Promise.all(nomes.filter((n) => n.startsWith('cdt-externo-') && n !== CACHE).map((n) => caches.delete(n))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;                       // POST da API: rede, sem cache
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;        // Apps Script e outros sites: rede
+  if (url.pathname.startsWith('/api')) return;            // API do teste local: rede
+  if (req.mode === 'navigate') {
+    // Abrir o app sem internet: devolve o index.html guardado.
+    e.respondWith(caches.match('index.html').then((r) => r || fetch(req)));
+    return;
+  }
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req)));
+});
+
+// Toque na notificação de retorno: abre o app na ficha do lead.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const id = e.notification.data && e.notification.data.lead_id;
+  e.waitUntil((async () => {
+    const lista = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of lista) {
+      if ('focus' in c) { await c.focus(); if (id) c.postMessage({ abrir_lead: id }); return; }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(id ? `index.html#lead/${encodeURIComponent(id)}` : 'index.html');
+  })());
+});
