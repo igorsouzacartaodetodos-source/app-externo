@@ -1,17 +1,25 @@
-// App do vendedor externo, v0.1: rotas, cliques, formulários, folhas, GPS e lembretes.
+// App do vendedor externo: rotas, cliques, formulários, folhas, GPS e lembretes.
+// v0.5 (13.4): + abre Anotar lead · Registrar venda; venda da carteira ou de cliente novo; visita passo a passo;
+// sem o "Cheguei" (a rota do APK mostra a chegada); cartão do estado da rota dentro do APK (nativo.js).
 // Sem build e sem framework: módulos ES carregados direto pelo navegador.
 import { ic } from './icones.js';
 import {
   E, iniciar, aoMudar, carteira, lead, ativos, pendentes, registrar, sincronizar, entrar, sair, mensagemLogin,
-  checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
+  checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, ehLider, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
 } from './estado.js';
-import { telaEntrar, telaDia, telaAnotar, telaCarteira, telaLead, telaEu, blocoQuando, proximosDias } from './telas.js';
+import {
+  telaEntrar, telaDia, telaAnotar, telaCarteira, telaLead, telaEu, blocoQuando, proximosDias,
+  telaVendaEscolha, telaVenda, listaVendaCarteira, cartaoRota,
+} from './telas.js';
+import {
+  rotaDisponivel, iniciarRota, pararRota, estadoRota, pedirPermissoes, pedirIgnorarBateria, abrirConfigApp, enviarRotaAgora,
+} from './nativo.js';
 import { iniciarLider, desenharLider } from './lider.js';
 import { htmlEndereco, ligarEndereco, camposEndereco, estadoDoLead } from './endereco.js';
 import { SYNC_INTERVALO_MS, GPS_TIMEOUT_MS, LEMBRETE_ANTES_MIN } from './config.js';
 import {
   esc, uuid, isoLocal, data, normalizarTelefone, telefoneValido, mascararTelefone, soDigitos, cpfValido,
-  mascararCpfDigitando, hora,
+  mascararCpfDigitando, hora, iniciais,
 } from './util.js';
 
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
@@ -21,6 +29,10 @@ const folhas = document.getElementById('folhas');
 let rota = { nome: 'dia', id: null };
 let carteiraUI = { filtro: 'todos', busca: '', buscaAberta: false };
 let form = null;        // estado do formulário Anotar lead
+let vendaForm = null;   // estado do formulário Registrar venda (13.4)
+let vendaBusca = '';    // busca na lista "Da minha carteira"
+let vendaOrigem = '';   // de onde a pessoa veio (o X do Registrar venda volta para lá)
+let rotaEstado = null;  // estado do serviço de rota (só dentro do APK)
 let gpsForm = null;     // posição pega em segundo plano para o lead novo
 let erroEntrar = '';
 
@@ -46,6 +58,11 @@ function desenhar(trocouTela = false) {
   }
   // Anotar lead: não redesenha por mudança de estado (perderia o que está sendo digitado).
   if (!trocouTela && rota.nome === 'anotar' && tela.dataset.tela === 'anotar') { atualizarTagFila(); return; }
+  if (!trocouTela && rota.nome === 'venda' && rota.id && tela.dataset.tela === 'venda-form') { atualizarTagFila(); return; }
+  if (!trocouTela && rota.nome === 'venda' && !rota.id && tela.dataset.tela === 'venda') {
+    const lista = document.getElementById('lista-venda'); if (lista) lista.innerHTML = listaVendaCarteira(vendaBusca);
+    return;
+  }
 
   const foco = document.activeElement && document.activeElement.id;
   const sel = foco && document.activeElement.selectionStart != null ? document.activeElement.selectionStart : null;
@@ -57,9 +74,28 @@ function desenhar(trocouTela = false) {
     case 'anotar': tela.innerHTML = telaAnotar(form || (form = formNovo())); prepararAnotar(); break;
     case 'lead': tela.innerHTML = telaLead(lead(rota.id)); break;
     case 'eu': tela.innerHTML = telaEu(permissaoLembrete()); break;
+    case 'venda': {
+      // #venda = escolha (cliente novo ou da carteira); #venda/nova = cliente novo; #venda/<lead_id> = da carteira
+      if (rota.id) {
+        const l = rota.id === 'nova' ? null : lead(rota.id);
+        if (rota.id !== 'nova' && !(l && (l.status === 'ativo' || l.status === 'conflito')) && !(vendaForm && vendaForm.corrigirSeq)) {
+          rota = { nome: 'venda', id: null }; tela.innerHTML = telaVendaEscolha(vendaBusca); break;
+        }
+        if (!vendaForm || (vendaForm.leadId !== rota.id && !(rota.id === 'nova' && !vendaForm.daCarteira))) vendaForm = formVenda(l);
+        tela.innerHTML = telaVenda(vendaForm); prepararVenda();
+      } else tela.innerHTML = telaVendaEscolha(vendaBusca);
+      break;
+    }
+    case 'mais':
+      // + do sistema do líder (líder que vende): abre a escolha por cima do Meu dia
+      history.replaceState(null, '', '#dia');
+      rota = { nome: 'dia', id: null }; tela.innerHTML = telaDia();
+      setTimeout(folhaMais, 0);
+      break;
     default: rota = { nome: 'dia', id: null }; tela.innerHTML = telaDia();
   }
-  tela.dataset.tela = rota.nome;
+  tela.dataset.tela = rota.nome === 'venda' && rota.id ? 'venda-form' : rota.nome;
+  if (rota.nome === 'dia' || rota.nome === 'eu') pintarRota();
   if (trocouTela) { window.scrollTo(0, 0); }
   else {
     window.scrollTo(0, rolagem);
@@ -75,9 +111,14 @@ function atualizarTagFila() {
   t.innerHTML = n ? `<span class="tag t-m tag-topo">${ic('clock')} ${n} na fila</span>` : (!navigator.onLine ? `<span class="tag t-n tag-topo">${ic('wifi-off')} sem sinal</span>` : '');
 }
 
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', (e) => {
   const novo = lerRota();
-  if (novo.nome !== 'anotar') { form = null; gpsForm = null; }
+  if (novo.nome !== 'anotar' && novo.nome !== 'venda') { form = null; gpsForm = null; }
+  if (novo.nome !== 'venda') { vendaForm = null; vendaBusca = ''; vendaOrigem = ''; }
+  else if (!vendaOrigem) {
+    const antes = String(e.oldURL || '').split('#')[1] || 'dia';
+    vendaOrigem = antes.startsWith('venda') ? '#dia' : `#${antes}`;
+  }
   fecharFolha();
   desenhar(true);
 });
@@ -129,29 +170,166 @@ function marcar(grupo, botao) {
   grupo.querySelectorAll('[aria-pressed]').forEach((b) => b.setAttribute('aria-pressed', String(b === botao)));
 }
 
-// Registrar contato: meio + falou sim/não + obs
-function folhaRegistrar(l) {
-  const st = { meio: 'visita', falou: null };
-  abrirFolha('folha-registrar', `<h2>Registrar contato</h2><div class="sub">${esc(l.nome)}</div>
-<div class="lbl">Como foi</div><div class="seg" id="g-meio">${Object.entries(MEIOS).map(([k, v]) => `<button type="button" data-acao="f-meio" data-meio="${k}" aria-pressed="${k === 'visita'}">${v}</button>`).join('')}</div>
-<div class="lbl">Falou com o cliente?</div><div id="g-falou">${segBool('f-falou')}</div>
-<label class="lbl" for="f-obs" style="display:block">Observação (opcional)</label><div class="inp"><textarea id="f-obs" rows="2" placeholder="Ex.: pediu para voltar sábado"></textarea></div>
-<div id="f-erro" role="alert"></div>
-<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="f-salvar">${ic('check')} Salvar</button>`, (f) => {
+// ---------- + : Anotar lead · Registrar venda (13.4) ----------
+function folhaMais() {
+  abrirFolha('folha-mais', `<h2>O que você quer fazer?</h2>
+<div class="sub">${ehLider() ? 'Na sua carteira de líder' : 'Escolha uma opção'}</div>
+<button type="button" class="opcao-grande" data-acao="m-anotar" style="margin-top:14px"><span class="og-ic og-verde">${ic('user-plus')}</span><span class="flex1"><b>Anotar lead</b><span>Cliente interessado para voltar depois</span></span>${ic('chevron-right')}</button>
+<button type="button" class="opcao-grande" data-acao="m-venda"><span class="og-ic og-lime">${ic('trophy')}</span><span class="flex1"><b>Registrar venda</b><span>Da sua carteira ou cliente novo</span></span>${ic('chevron-right')}</button>`, (f) => {
+    f.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-acao]'); if (!b) return;
+      if (b.dataset.acao === 'm-anotar') { fecharFolha(); irPara('#anotar'); }
+      if (b.dataset.acao === 'm-venda') { fecharFolha(); irPara('#venda'); }
+    });
+  });
+}
+
+// ---------- Registrar visita passo a passo (13.4) ----------
+// Uma pergunta por tela; tocar na resposta já avança. Envia os mesmos eventos de antes:
+// contato (meio, falou, obs) + conforme o desfecho: agendar · desfecho perdido · desfecho nao_achei · (venda = formulário de venda).
+const RESULTADOS = {
+  venda: ['trophy', 'Venda', 'Abre o formulário da venda já preenchido'],
+  volto: ['calendar', 'Volto outro dia', 'Marca quando voltar'],
+  pensando: ['clock', 'Ainda pensando', 'Fica na carteira'],
+  perdido: ['circle-x', 'Perdido', 'Escolhe o motivo'],
+  naoachei: ['map-pin-off', 'Não achei', 'Endereço não existe ou o cliente não mora lá: sai da carteira'],
+  tentativa: ['phone', 'Só a tentativa', 'Ninguém atendeu: fica na carteira'],
+};
+const ICONE_MEIO = { visita: 'home', whatsapp: 'brand-whatsapp', ligacao: 'phone' };
+
+function folhaVisita(l, inicial = {}) {
+  const st = { passo: 'meio', meio: null, falou: null, resultado: null, motivo: '', motivoTexto: '', q: { dia: '', tipo: l.voltar_tipo || 'visita' }, obs: '', gps: null, ...inicial };
+  const pilha = [];
+  if (!DEMO) pegarGPS().then((g) => { st.gps = g; });
+  const caminho = () => ['meio', 'falou', 'resultado', ...(st.resultado === 'volto' ? ['quando'] : st.resultado === 'perdido' ? ['motivo'] : []), 'obs'];
+  const opcao = (acao, v, icone, titulo, sub, marcado) => `<button type="button" class="opcao-grande" data-acao="${acao}" data-v="${esc(v)}" aria-pressed="${!!marcado}"><span class="og-ic">${ic(icone)}</span><span class="flex1"><b>${esc(titulo)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span>${ic('chevron-right')}</button>`;
+  const resultados = () => (st.falou ? ['venda', 'volto', 'pensando', 'perdido'] : ['volto', 'naoachei', 'perdido', 'tentativa']);
+
+  const corpo = () => {
+    const c = caminho();
+    const i = c.indexOf(st.passo);
+    const bolinhas = `<div class="bolinhas" role="img" aria-label="Passo ${i + 1} de ${c.length}">${c.map((_, k) => `<i class="${k < i ? 'feito' : k === i ? 'agora' : ''}"></i>`).join('')}</div>`;
+    const topo = `<div class="row entre" style="min-height:44px">${pilha.length ? `<button type="button" class="ico-btn" data-acao="v-voltar" aria-label="Voltar um passo" style="margin-left:-12px">${ic('chevron-left')}</button>` : '<span style="width:48px"></span>'}${bolinhas}<button type="button" class="ico-btn" data-acao="v-fechar" aria-label="Fechar sem salvar" style="margin-right:-12px">${ic('x')}</button></div>
+<div class="sub" style="text-align:center;margin-top:-2px">${esc(l.nome)}</div>`;
+    let h = '';
+    if (st.passo === 'meio') {
+      h = `<h2 class="pergunta">Como foi?</h2>${Object.entries(MEIOS).map(([k, v]) => opcao('v-meio', k, ICONE_MEIO[k], v, '', st.meio === k)).join('')}`;
+    } else if (st.passo === 'falou') {
+      h = `<h2 class="pergunta">Falou com o cliente?</h2>${opcao('v-falou', 'sim', 'user-check', 'Sim', 'Conversou com ele', st.falou === true)}${opcao('v-falou', 'nao', 'user', 'Não', st.meio === 'visita' ? 'Ninguém em casa ou não atendeu' : 'Não atendeu ou não respondeu', st.falou === false)}`;
+    } else if (st.passo === 'resultado') {
+      h = `<h2 class="pergunta">O que aconteceu?</h2>${resultados().map((k) => opcao('v-res', k, RESULTADOS[k][0], RESULTADOS[k][1], RESULTADOS[k][2], st.resultado === k)).join('')}`;
+    } else if (st.passo === 'quando') {
+      h = `<h2 class="pergunta">Quando você volta?</h2>${blocoQuando('vv', { dia: st.q.dia, tipo: st.q.tipo })}<div id="f-erro" role="alert"></div>
+<button type="button" class="btn b-dark" style="margin-top:14px" data-acao="v-quando-ok">Continuar ${ic('chevron-right')}</button>`;
+    } else if (st.passo === 'motivo') {
+      h = `<h2 class="pergunta">Por que perdeu?</h2><div class="opcoes" id="g-motivo">${MOTIVOS_PERDA.map((m) => `<button type="button" data-acao="v-motivo" data-v="${esc(m)}" aria-pressed="${st.motivo === m}">${esc(m)}</button>`).join('')}</div>
+<div id="caixa-outro" ${st.motivo === MOTIVO_OUTRO ? '' : 'hidden'}><label class="lbl" for="v-outro" style="display:block">Descreva o motivo</label><div class="inp"><textarea id="v-outro" rows="2">${esc(st.motivoTexto)}</textarea></div>
+<div id="f-erro" role="alert"></div><button type="button" class="btn b-dark" style="margin-top:12px" data-acao="v-outro-ok">Continuar ${ic('chevron-right')}</button></div>`;
+    } else {
+      const resumo = [MEIOS[st.meio], st.falou ? 'falou com o cliente' : 'não falou', RESULTADOS[st.resultado][1]];
+      if (st.resultado === 'volto' && st.q.voltar_em) resumo.push(`volta ${hora(data(st.q.voltar_em))} · ${data(st.q.voltar_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`);
+      if (st.resultado === 'perdido') resumo.push(st.motivo === MOTIVO_OUTRO ? st.motivoTexto : st.motivo);
+      h = `<h2 class="pergunta">Alguma observação?</h2>
+<div class="chips" style="margin-top:4px">${resumo.map((x) => `<span class="tag t-n" style="margin:0 6px 6px 0;padding:6px 10px;font-size:12.5px">${esc(x)}</span>`).join('')}</div>
+<div class="inp" style="margin-top:6px"><label class="sr" for="v-obs-visita">Observação (opcional)</label><textarea id="v-obs-visita" rows="3" placeholder="Opcional. Ex.: pediu para voltar com a esposa">${esc(st.obs)}</textarea></div>
+${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da sua carteira (encerrado).</div>' : ''}
+<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="v-salvar">${ic('check')} Salvar</button>`;
+    }
+    return topo + h;
+  };
+
+  const ir = (passo) => { pilha.push(st.passo); st.passo = passo; pintar(); };
+  let raiz = null;
+  const pintar = () => {
+    const c = raiz.querySelector('#visita-corpo');
+    c.innerHTML = corpo();
+    const foco = c.querySelector('[aria-pressed="true"], textarea, .opcao-grande, button.btn');
+    foco && foco.focus({ preventScroll: true });
+  };
+
+  // Para "Volto outro dia": o mesmo seletor de dia + horário + tipo do Marcar retorno.
+  const quandoClique = (b) => {
+    const c = raiz.querySelector('#visita-corpo');
+    {
+      if (b.dataset.acao === 'vv-dia') {
+        const mesmo = st.q.dia === b.dataset.dia;
+        st.q.dia = mesmo ? '' : b.dataset.dia;
+        c.querySelectorAll('[data-acao="vv-dia"]').forEach((x) => x.setAttribute('aria-pressed', String(!mesmo && x === b)));
+        c.querySelector('#vv-outro').hidden = st.q.dia !== 'outro';
+        c.querySelector('#vv-det').style.opacity = st.q.dia ? '' : '.45';
+        if (st.q.dia === 'hoje') { c.querySelector('#vv-h').value = String(Math.min(21, Math.max(7, new Date().getHours() + 1))); c.querySelector('#vv-m').value = '0'; }
+      }
+      if (b.dataset.acao === 'vv-tipo') { st.q.tipo = b.dataset.tipo; c.querySelectorAll('[data-acao="vv-tipo"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }
+    }
+  };
+
+  const salvar = async () => {
+    const obsUser = (raiz.querySelector('#v-obs-visita')?.value || '').trim();
+    const obs = [st.resultado === 'pensando' ? 'Ainda pensando' : '', obsUser].filter(Boolean).join(' · ');
+    const campos = { lead_id: l.lead_id, meio: st.meio, falou: !!st.falou };
+    if (obs) campos.obs = obs;
+    fecharFolha();
+    await registrar('contato', campos, { gps: st.meio === 'visita' ? st.gps : null });
+    if (st.resultado === 'volto') {
+      await registrar('agendar', { lead_id: l.lead_id, voltar_em: st.q.voltar_em, voltar_tipo: st.q.voltar_tipo });
+      pedirPermissaoLembrete();
+      toast(`Registrado · volta ${hora(data(st.q.voltar_em))}`);
+    } else if (st.resultado === 'perdido') {
+      const d = { lead_id: l.lead_id, desfecho: 'perdido', motivo_perda: st.motivo };
+      if (st.motivo === MOTIVO_OUTRO) d.motivo_texto = st.motivoTexto;
+      await registrar('desfecho', d);
+      toast('Registrado · lead perdido');
+      irPara('#carteira');
+    } else if (st.resultado === 'naoachei') {
+      await registrar('desfecho', { lead_id: l.lead_id, desfecho: 'nao_achei' });
+      toast('Registrado · lead encerrado');
+      irPara('#carteira');
+    } else toast(st.meio === 'visita' ? 'Visita registrada' : 'Contato registrado');
+  };
+
+  abrirFolha('folha-visita', '<div id="visita-corpo"></div>', (f) => {
+    raiz = f;
+    pintar();
     f.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-acao]'); if (!b) return;
-      if (b.dataset.acao === 'f-meio') { st.meio = b.dataset.meio; marcar(f.querySelector('#g-meio'), b); }
-      if (b.dataset.acao === 'f-falou') { st.falou = b.dataset.v === 'true'; marcar(f.querySelector('#g-falou'), b); }
-      if (b.dataset.acao === 'f-salvar') {
-        if (st.falou === null) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">Diga se falou com o cliente.</div>'; return; }
-        const obs = f.querySelector('#f-obs').value.trim();
-        const campos = { lead_id: l.lead_id, meio: st.meio, falou: st.falou };
-        if (obs) campos.obs = obs;
-        fecharFolha();
-        await registrar('contato', campos);
-        toast('Contato registrado');
+      const a = b.dataset.acao; const v = b.dataset.v;
+      if (a === 'vv-dia' || a === 'vv-tipo') return quandoClique(b);
+      if (a === 'v-fechar') return fecharFolha();
+      if (a === 'v-voltar') { st.passo = pilha.pop() || 'meio'; return pintar(); }
+      if (a === 'v-meio') { st.meio = v; return ir('falou'); }
+      if (a === 'v-falou') { const novo = v === 'sim'; if (st.falou !== novo) st.resultado = null; st.falou = novo; return ir('resultado'); }
+      if (a === 'v-res') {
+        st.resultado = v;
+        if (v === 'venda') {
+          // A visita fica registrada (falou) e o formulário da venda abre já preenchido.
+          fecharFolha();
+          await registrar('contato', { lead_id: l.lead_id, meio: st.meio, falou: true }, { gps: st.meio === 'visita' ? st.gps : null });
+          toast('Visita registrada · agora os dados da venda');
+          vendaForm = formVenda(lead(l.lead_id) || l);
+          irPara(`#venda/${encodeURIComponent(l.lead_id)}`);
+          return;
+        }
+        return ir(v === 'volto' ? 'quando' : v === 'perdido' ? 'motivo' : 'obs');
       }
+      if (a === 'v-quando-ok') {
+        const q = lerQuando(raiz, 'vv', st.q);
+        if (q.erro) { raiz.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(q.erro)}</div>`; return; }
+        st.q.voltar_em = q.voltar_em; st.q.voltar_tipo = q.voltar_tipo;
+        return ir('obs');
+      }
+      if (a === 'v-motivo') {
+        st.motivo = v;
+        if (v === MOTIVO_OUTRO) { pintar(); raiz.querySelector('#v-outro').focus(); return; }
+        return ir('obs');
+      }
+      if (a === 'v-outro-ok') {
+        st.motivoTexto = raiz.querySelector('#v-outro').value.trim();
+        if (!st.motivoTexto) { raiz.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">Descreva o motivo.</div>'; return; }
+        return ir('obs');
+      }
+      if (a === 'v-salvar') return salvar();
     });
+    f.addEventListener('input', (e) => { if (e.target.id === 'v-obs-visita') st.obs = e.target.value; if (e.target.id === 'v-outro') st.motivoTexto = e.target.value; });
   });
 }
 
@@ -215,73 +393,6 @@ ${blocoQuando('ag', { tipo: st.tipo })}
   });
 }
 
-function folhaPerdido(l) {
-  let motivo = '';
-  abrirFolha('folha-perdido', `<h2>Perdido</h2><div class="sub">${esc(l.nome)} · escolha o motivo</div>
-<div class="opcoes" id="g-motivo" style="margin-top:12px">${MOTIVOS_PERDA.map((m) => `<button type="button" data-acao="f-motivo" data-m="${esc(m)}" aria-pressed="false">${esc(m)}</button>`).join('')}</div>
-<div id="caixa-outro" hidden><label class="lbl" for="f-outro" style="display:block">Descreva o motivo</label><div class="inp"><textarea id="f-outro" rows="2"></textarea></div></div>
-<div id="f-erro" role="alert"></div>
-<button type="button" class="btn b-dark" style="margin-top:14px" data-acao="f-salvar">${ic('circle-x')} Marcar como perdido</button>`, (f) => {
-    f.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-acao]'); if (!b) return;
-      if (b.dataset.acao === 'f-motivo') {
-        motivo = b.dataset.m; marcar(f.querySelector('#g-motivo'), b);
-        f.querySelector('#caixa-outro').hidden = motivo !== MOTIVO_OUTRO;
-        if (motivo === MOTIVO_OUTRO) f.querySelector('#f-outro').focus();
-      }
-      if (b.dataset.acao === 'f-salvar') {
-        const txt = f.querySelector('#f-outro').value.trim();
-        if (!motivo) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">Escolha o motivo.</div>'; return; }
-        if (motivo === MOTIVO_OUTRO && !txt) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">Descreva o motivo.</div>'; return; }
-        const campos = { lead_id: l.lead_id, desfecho: 'perdido', motivo_perda: motivo };
-        if (motivo === MOTIVO_OUTRO) campos.motivo_texto = txt;
-        fecharFolha();
-        await registrar('desfecho', campos);
-        toast('Lead marcado como perdido');
-        irPara('#carteira');
-      }
-    });
-  });
-}
-
-function folhaFechou(l) {
-  abrirFolha('folha-fechou', `<h2>Fechou?</h2><div class="sub">${esc(l.nome)}</div>
-<div class="banner banner-ok">A venda só conta quando o CPF aparecer no CTN. Até lá fica "aguardando CPF no CTN".</div>
-${l.cpf_mascarado ? `<div class="sub" style="margin-top:12px">CPF já anotado: ${esc(l.cpf_mascarado)}</div>` : `<label class="lbl" for="f-cpf-fechou" style="display:block">CPF do cliente (ajuda a achar no CTN)</label><div class="inp"><input id="f-cpf-fechou" type="text" inputmode="numeric" placeholder="000.000.000-00"></div>`}
-<div id="f-erro" role="alert"></div>
-<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="f-salvar">${ic('trophy')} Confirmar: fechou</button>`, (f) => {
-    const cpf = f.querySelector('#f-cpf-fechou');
-    cpf && cpf.addEventListener('input', () => { cpf.value = mascararCpfDigitando(cpf.value); });
-    f.addEventListener('click', async (e) => {
-      if (!e.target.closest('[data-acao="f-salvar"]')) return;
-      const c = cpf ? soDigitos(cpf.value) : '';
-      if (c && !cpfValido(c)) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">CPF com dígito errado. Corrija ou apague.</div>'; return; }
-      fecharFolha();
-      if (c) await registrar('editar', { lead_id: l.lead_id, campos: { cpf: c } });
-      await registrar('desfecho', { lead_id: l.lead_id, desfecho: 'fechou' });
-      toast('Fechou! Aguardando CPF no CTN', 'trophy');
-    });
-  });
-}
-
-function folhaNaoAchei(l) {
-  abrirFolha('folha-naoachei', `<h2>Não achei</h2><div class="sub">${esc(l.nome)}</div>
-<div class="banner banner-alerta">O lead sai da sua carteira (encerrado). Se só não tinha ninguém em casa, use "Registrar" e marque que não falou.</div>
-<button type="button" class="btn b-dark" style="margin-top:14px" data-acao="f-salvar">${ic('map-pin-off')} Encerrar: não achei</button>
-<button type="button" class="btn b-out" style="margin-top:8px" data-acao="f-cancelar">Voltar</button>`, (f) => {
-    f.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-acao]'); if (!b) return;
-      if (b.dataset.acao === 'f-cancelar') return fecharFolha();
-      if (b.dataset.acao === 'f-salvar') {
-        fecharFolha();
-        await registrar('desfecho', { lead_id: l.lead_id, desfecho: 'nao_achei' });
-        toast('Lead encerrado');
-        irPara('#carteira');
-      }
-    });
-  });
-}
-
 function folhaEditar(l) {
   const stEnd = estadoDoLead(l);
   const antes = JSON.stringify(camposEndereco('e', estadoDoLead(l), { canal: l.canal }).campos || null);
@@ -339,21 +450,10 @@ function abrirFolhaSenha() {
       const r = await entrar(v.chave, senha);
       if (!r.ok) { f.querySelector('#f-erro').innerHTML = `<div class="banner banner-ruim">${esc(mensagemLogin(r))}</div>`; return; }
       fecharFolha();
+      ligarRotaSeVendedor(); // token novo para o serviço de rota
       toast('Pronto, enviando a fila');
     });
   });
-}
-
-// ---------- Cheguei ----------
-async function cheguei(id) {
-  const l = lead(id);
-  if (!l) return;
-  if (DEMO) { toast('Demonstração: o GPS não é usado'); return; }
-  toast('Pegando o GPS…', 'current-location');
-  const gps = await pegarGPS();
-  if (!gps) { toast('Sem GPS agora. Tente ao ar livre ou use Registrar.', 'alert-triangle'); return; }
-  await registrar('cheguei', { lead_id: id }, { gps });
-  toast('Chegada registrada');
 }
 
 // ---------- Anotar lead ----------
@@ -507,6 +607,154 @@ function abrirCorrecao(seq) {
   if (location.hash === '#anotar') desenhar(true); else location.hash = '#anotar';
 }
 
+// ---------- Registrar venda (13.2, 13.4) ----------
+const diaISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const CAMPOS_VENDA_OPCIONAIS = ['email', 'cpf', 'matricula', 'observacao', 'endereco', 'bairro', 'cep', 'numero', 'lat', 'lng', 'local_origem'];
+
+/** Formulário da venda: vazio (cliente novo) ou preenchido com o lead da carteira (nome, telefone, endereço, CPF já anotado). */
+function formVenda(l) {
+  const agora = new Date();
+  const f = {
+    leadId: l ? l.lead_id : uuid(), daCarteira: !!l, dataVenda: diaISO(agora), horaVenda: hora(agora), hoje: diaISO(agora),
+    nome: '', telefoneMascara: '', email: '', cpf: '', matricula: '', obs: '', canal: E.canal,
+    ruaTexto: '', rua: null, livre: false, bairro: '', numero: '', endAntes: 'null',
+  };
+  if (l) {
+    Object.assign(f, estadoDoLead(l), {
+      nome: l.nome || '', nomeCarteira: l.nome || '', temperatura: l.temperatura, telefoneMascara: mascararTelefone(l.telefone),
+      email: l.email || '', matricula: l.matricula || '', cpfMascaradoAtual: l.cpf_mascarado || '', canal: l.canal || E.canal,
+    });
+    const antes = camposEndereco('v', estadoDoLead(l), { canal: f.canal });
+    f.endAntes = JSON.stringify(antes.campos || null);
+  }
+  return f;
+}
+
+function prepararVenda() {
+  const raiz = tela;
+  const f = vendaForm;
+  if (!f.gpsPedido && !DEMO) { f.gpsPedido = true; pegarGPS().then((g) => { f.gps = g; }); }
+  const tel = raiz.querySelector('#v-tel');
+  const ajudaTel = raiz.querySelector('#v-tel-ajuda');
+  const liga = (id, k, fn) => raiz.querySelector(id).addEventListener('input', (e) => { if (fn) e.target.value = fn(e.target.value); f[k] = e.target.value; });
+  liga('#v-dia', 'dataVenda'); liga('#v-hora', 'horaVenda'); liga('#v-nome', 'nome'); liga('#v-email', 'email');
+  liga('#v-mat', 'matricula', (v) => soDigitos(v).slice(0, 20));
+  liga('#v-obs', 'obs');
+  liga('#v-cpf', 'cpf', mascararCpfDigitando);
+  raiz.querySelector('#v-cpf').addEventListener('input', () => {
+    const c = soDigitos(f.cpf); const aj = raiz.querySelector('#v-cpf-ajuda');
+    if (c.length === 11 && !cpfValido(c)) { aj.className = 'ajuda ruim'; aj.textContent = 'CPF com dígito errado.'; }
+    else { aj.className = 'ajuda'; aj.textContent = f.cpfMascaradoAtual ? `CPF já anotado (${f.cpfMascaradoAtual}): só preencha se for outro.` : 'Precisa do CPF ou da matrícula (um dos dois) para achar no CTN.'; }
+  });
+  tel.addEventListener('input', () => { tel.value = mascararTelefone(tel.value); f.telefoneMascara = tel.value; ajudaTel.className = 'ajuda'; ajudaTel.textContent = ''; });
+  tel.addEventListener('blur', () => {
+    const d = normalizarTelefone(tel.value);
+    if (!d) return;
+    if (!telefoneValido(d)) { ajudaTel.className = 'ajuda ruim'; ajudaTel.textContent = 'Telefone inválido: precisa de DDD + 9 + 8 números.'; return; }
+    if (!f.daCarteira) {
+      const meu = carteira().find((l) => l.telefone === d && (l.status === 'ativo' || l.status === 'conflito'));
+      if (meu) { ajudaTel.className = 'ajuda alerta'; ajudaTel.textContent = `Este telefone já está na sua carteira (${meu.nome}): a venda vai para esse lead.`; }
+    } else if (d !== normalizarTelefone(f.telefoneOriginal || (lead(f.leadId) || {}).telefone)) {
+      ajudaTel.className = 'ajuda alerta'; ajudaTel.textContent = 'Telefone diferente do lead: o sistema mantém o do lead. Para trocar, use Corrigir dados na ficha.';
+    }
+  });
+  ligarEndereco(raiz, 'v', f, { gps: () => f.gps || null });
+  raiz.querySelector('#form-venda').addEventListener('submit', (e) => { e.preventDefault(); salvarVenda(); });
+  if (!f.daCarteira && !f.nome && !f.corrigirSeq) setTimeout(() => { const r = raiz.querySelector('#v-rua'); r && r.focus(); }, 50);
+}
+
+async function salvarVenda() {
+  const raiz = tela;
+  const f = vendaForm;
+  const erro = (msg, foco) => {
+    raiz.querySelector('#erro-venda').innerHTML = `<div class="banner banner-ruim">${esc(msg)}</div>`;
+    if (foco) { const el = raiz.querySelector(foco); el && el.focus(); }
+  };
+  const dia = raiz.querySelector('#v-dia').value;
+  const hr = raiz.querySelector('#v-hora').value;
+  if (!/^\d{4}-\d\d-\d\d$/.test(dia)) return erro('Escolha o dia da venda.', '#v-dia');
+  if (!/^\d{1,2}:\d\d$/.test(hr)) return erro('Escolha a hora da venda.', '#v-hora');
+  const [a, m, d] = dia.split('-').map(Number); const [hh, mm] = hr.split(':').map(Number);
+  if (new Date(a, m - 1, d, hh, mm) > new Date(Date.now() + 10 * 60000)) return erro('A data e a hora da venda estão no futuro.', '#v-hora');
+  const nome = raiz.querySelector('#v-nome').value.trim();
+  if (!nome) return erro('Falta o nome do cliente.', '#v-nome');
+  const tel = normalizarTelefone(raiz.querySelector('#v-tel').value);
+  if (!telefoneValido(tel)) return erro('Telefone inválido: precisa de DDD + 9 + 8 números.', '#v-tel');
+  const email = raiz.querySelector('#v-email').value.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return erro('E-mail inválido. Corrija ou apague.', '#v-email');
+  const cpf = soDigitos(raiz.querySelector('#v-cpf').value);
+  if (cpf && !cpfValido(cpf)) return erro('CPF com dígito errado. Corrija ou apague.', '#v-cpf');
+  const mat = soDigitos(raiz.querySelector('#v-mat').value);
+  if (!cpf && !mat && !f.cpfMascaradoAtual) return erro('Preencha o CPF ou a matrícula (um dos dois) para achar a venda no CTN.', '#v-cpf');
+  // Endereço é opcional na venda; se começou a preencher, precisa estar certo.
+  const temEnd = !!(String(f.ruaTexto || '').trim() || f.rua || f.livre);
+  let end = { campos: null };
+  if (temEnd) {
+    end = camposEndereco('v', f, { canal: f.canal, gps: f.daCarteira ? null : (f.gps || null) });
+    if (end.erro) return erro(end.erro, end.foco);
+  }
+  const campos = { lead_id: f.leadId, data_venda: dia, hora_venda: hr.padStart(5, '0'), nome, telefone: tel, canal: f.canal || 'Externo (rua)' };
+  if (email) campos.email = email.toLowerCase();
+  if (cpf) campos.cpf = cpf;
+  if (mat) campos.matricula = mat;
+  const obs = raiz.querySelector('#v-obs').value.trim();
+  if (obs) campos.observacao = obs;
+  // Da carteira: endereço só se mudou. Cliente novo: o que tiver (sem endereço, na rua o servidor usa o GPS do envelope).
+  if (end.campos && (!f.daCarteira || JSON.stringify(end.campos) !== f.endAntes)) {
+    for (const [k, v] of Object.entries(end.campos)) if (v !== '' && v != null) campos[k] = v;
+  }
+  const gps = f.gps || null;
+  if (f.corrigirSeq) {
+    await corrigirLeadNovo(f.corrigirSeq, campos, CAMPOS_VENDA_OPCIONAIS);
+  } else {
+    await registrar('venda', campos, { gps });
+  }
+  if (end.sub) await lembrarSub(end.sub);
+  const id = f.leadId;
+  vendaForm = null;
+  toast('Venda lançada · aguardando CTN', 'trophy');
+  location.replace(`#lead/${encodeURIComponent(id)}`);
+}
+
+function abrirCorrecaoVenda(seq) {
+  const ev = E.fila.find((x) => x.seq === seq);
+  if (!ev) return;
+  const l = lead(ev.lead_id);
+  vendaForm = {
+    ...formVenda(l && (l.status === 'ativo' || l.status === 'conflito') ? l : null),
+    leadId: ev.lead_id, corrigirSeq: seq, motivoRecusa: ev._motivo,
+    ...estadoDoLead(ev),
+    nome: ev.nome || '', telefoneMascara: mascararTelefone(ev.telefone), email: ev.email || '', matricula: ev.matricula || '',
+    cpf: ev.cpf ? mascararCpfDigitando(ev.cpf) : '', obs: ev.observacao || '', dataVenda: ev.data_venda, horaVenda: ev.hora_venda, canal: ev.canal || E.canal,
+  };
+  if (!ev.endereco && !ev.bairro && !ev.cep) Object.assign(vendaForm, { ruaTexto: '', rua: null, livre: false, bairro: '' });
+  vendaForm.endAntes = 'corrigir'; // na correção o endereço que estiver no formulário vai inteiro
+  irPara(`#venda/${encodeURIComponent(ev.lead_id)}`);
+}
+
+// ---------- Rota em segundo plano (APK, contrato 12; nativo.js) ----------
+// No navegador comum rotaDisponivel() é false: nada aparece e nada é chamado.
+async function ligarRotaSeVendedor() {
+  if (DEMO || !E.sessao || ehLider() || !rotaDisponivel()) return;
+  await iniciarRota(E.sessao);
+  await atualizarRota();
+}
+async function atualizarRota() {
+  if (!rotaDisponivel()) return;
+  rotaEstado = await estadoRota();
+  pintarRota();
+}
+function pintarRota() {
+  const el = document.getElementById('cartao-rota');
+  if (el) el.innerHTML = cartaoRota(rotaEstado);
+}
+async function acaoRota(fn, texto) {
+  const r = await fn();
+  if (r && r.ok === false && r.erro) toast(r.erro.mensagem || 'Não deu certo agora', 'alert-triangle');
+  else if (texto) toast(texto);
+  await atualizarRota();
+}
+
 // ---------- cliques (delegação) ----------
 const acoes = {
   temp(b) { form.temperatura = b.dataset.temp; marcar(b.parentElement, b); },
@@ -533,13 +781,19 @@ const acoes = {
     const i = document.getElementById('f-busca'); i && i.focus();
   },
   voltar() { if (history.length > 1) history.back(); else irPara('#carteira'); },
-  cheguei(b) { cheguei(b.dataset.id); },
-  registrar(b) { const l = lead(b.dataset.id); l && folhaRegistrar(l); },
+  mais() { folhaMais(); },
+  visita(b) { const l = lead(b.dataset.id); l && folhaVisita(l); },
+  venda(b) { const l = lead(b.dataset.id); if (!l) return; vendaForm = formVenda(l); irPara(`#venda/${encodeURIComponent(l.lead_id)}`); },
+  'venda-nova'() { vendaForm = formVenda(null); irPara('#venda/nova'); },
+  'fechar-venda'() { const volta = vendaOrigem || '#dia'; vendaForm = null; irPara(volta); },
+  'corrigir-venda'(b) { abrirCorrecaoVenda(Number(b.dataset.seq)); },
   agendar(b) { const l = lead(b.dataset.id); l && folhaAgendar(l); },
-  perdido(b) { const l = lead(b.dataset.id); l && folhaPerdido(l); },
-  fechou(b) { const l = lead(b.dataset.id); l && folhaFechou(l); },
-  'nao-achei'(b) { const l = lead(b.dataset.id); l && folhaNaoAchei(l); },
   editar(b) { const l = lead(b.dataset.id); l && folhaEditar(l); },
+  'rota-ligar'() { return ligarRotaSeVendedor().then(() => toast('Rota ligada', 'route')); },
+  'rota-permissoes'() { return acaoRota(pedirPermissoes); },
+  'rota-bateria'() { return acaoRota(pedirIgnorarBateria); },
+  'rota-config'() { return acaoRota(abrirConfigApp); },
+  'rota-enviar'() { return acaoRota(enviarRotaAgora, 'Enviando a rota'); },
   async 'trocar-temp'(b) {
     const l = lead(b.dataset.id);
     if (!l || l.temperatura === b.dataset.temp) return;
@@ -550,7 +804,7 @@ const acoes = {
   async descartar(b) {
     const ev = E.fila.find((x) => x.seq === Number(b.dataset.seq));
     if (!ev) return;
-    const msg = ev.tipo === 'lead_novo' ? `Descartar o lead ${ev.nome || ''}? Ele não vai para o sistema.` : 'Descartar este item? Ele não vai para o sistema.';
+    const msg = ev.tipo === 'lead_novo' ? `Descartar o lead ${ev.nome || ''}? Ele não vai para o sistema.` : ev.tipo === 'venda' ? `Descartar a venda de ${ev.nome || ''}? Ela não vai para o sistema.` : 'Descartar este item? Ele não vai para o sistema.';
     if (!confirm(msg)) return;
     await descartar(ev.seq);
     toast('Descartado', 'trash');
@@ -569,7 +823,7 @@ const acoes = {
       return;
     }
     if (!confirm('Sair deste celular? Para entrar de novo precisa da senha e de sinal.')) return;
-    if (await sair()) irPara('#entrar');
+    if (await sair()) { await pararRota(); rotaEstado = null; irPara('#entrar'); }
   },
 };
 
@@ -581,6 +835,11 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'v-busca') {
+    vendaBusca = e.target.value;
+    const lista = document.getElementById('lista-venda');
+    if (lista) lista.innerHTML = listaVendaCarteira(vendaBusca);
+  }
   if (e.target.id === 'f-busca') {
     carteiraUI.busca = e.target.value;
     // Só a lista muda; o campo de busca continua com o foco.
@@ -608,6 +867,7 @@ document.addEventListener('submit', async (e) => {
   if (!r.ok) { erroEntrar = ''; return mostrar(mensagemLogin(r)); }
   erroEntrar = '';
   irPara('#dia');
+  ligarRotaSeVendedor();
 });
 
 // ---------- lembretes de retorno ----------
@@ -672,6 +932,7 @@ async function comecar() {
   }
   aoMudar(() => desenhar(false));
   desenhar(true);
+  if (DEMO) abrirDemo();
 
   if (!DEMO) {
     sincronizar('abrir');
@@ -681,10 +942,34 @@ async function comecar() {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar('voltou'); checarLembretes(); } });
     setInterval(checarLembretes, 30000);
     checarLembretes();
+    ligarRotaSeVendedor();
+    setInterval(() => { if (document.visibilityState === 'visible' && document.getElementById('cartao-rota')) atualizarRota(); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarRota(); });
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch((e) => console.warn('service worker', e));
       navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.abrir_lead) irPara(`#lead/${encodeURIComponent(e.data.abrir_lead)}`); });
     }
+  }
+}
+
+/**
+ * Só na demonstração (para conferir telas e tirar prints): ?abrir=mais abre a escolha do +;
+ * ?abrir=visita&lead=<id>&passo=meio|falou|resultado|quando|motivo|obs abre a visita passo a passo naquele passo.
+ */
+function abrirDemo() {
+  const q = new URLSearchParams(location.search);
+  const abrir = q.get('abrir');
+  if (abrir === 'mais') folhaMais();
+  if (abrir === 'visita') {
+    const l = lead(q.get('lead') || '') || ativos()[0];
+    if (!l) return;
+    const passo = q.get('passo') || 'meio';
+    const ini = { passo };
+    if (passo !== 'meio') ini.meio = 'visita';
+    if (!['meio', 'falou'].includes(passo)) ini.falou = true;
+    if (passo === 'quando') ini.resultado = 'volto';
+    if (passo === 'motivo') ini.resultado = 'perdido';
+    folhaVisita(l, ini);
   }
 }
 

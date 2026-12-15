@@ -82,7 +82,34 @@
 .lid-modal .caixa-modal{background:#F4F6F1;border-radius:22px;padding:22px;width:100%;max-width:460px;max-height:90vh;overflow-y:auto}
 .lid-modal h2{font-size:20px;font-weight:700;margin-bottom:4px}
 
+/* v0.5: Mapa (Leaflet) e líder que vende */
+.lid button.ni{width:100%;text-align:left}
+.lid .ni-mais{background:#C8F04D;color:#0F3D2E;margin-bottom:12px}
+.lid .gmapa{grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);align-items:start}
+.lid .mapa-card{padding:8px}
+#mapa-l{height:calc(100vh - 190px);min-height:440px;border-radius:14px;background:#E6ECE2;z-index:0}
+.lid .mapa-legenda{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:#5E6F65;padding:8px 6px 2px}
+.lid .mapa-legenda span{display:inline-flex;align-items:center;gap:5px}
+.lid .mapa-legenda i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.lid .tracejado{display:inline-block;width:22px;height:0;border-top:3px dashed #E5533D;vertical-align:middle}
+.lid .mapa-v{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 4px;min-height:58px;border-bottom:1px solid #F1F4EE}
+.lid .mapa-v:last-child{border-bottom:0}
+.lid .mapa-v .sub{display:block;font-size:12px}
+.lid .mapa-v-num{text-align:right;white-space:nowrap}
+.lid .mapa-v>.ic{color:#8A9A90;font-size:18px}
+.pin{width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:#fff;border:3px solid #fff;box-shadow:0 2px 8px rgba(15,61,46,.35);flex:none;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}
+.pin-verde{background:#2E8B57}.pin-amarelo{background:#E3A21A}.pin-cinza{background:#8A9A90}
+.pin-g{width:40px;height:40px;font-size:17px;box-shadow:0 0 0 3px #C8F04D,0 2px 8px rgba(15,61,46,.35)}
+.pin-leaflet{background:none;border:0}
+.pin-leaflet .pin{width:36px;height:36px}
+.tt-buraco{background:#FDE3DF;color:#7E2214;border:1px solid #E5533D;border-radius:8px;font-weight:700;font-size:11.5px;padding:3px 7px;box-shadow:none;white-space:nowrap}
+.tt-buraco::before{display:none}
+
 @media (max-width:900px){
+  .lid .gmapa{grid-template-columns:minmax(0,1fr)}
+  #mapa-l{height:56vh;min-height:320px}
+  .lid button.ni{width:auto}
+  .lid .ni-mais{margin:0}
   .lid{flex-direction:column}
   .lid .side{position:sticky;top:0;z-index:30;width:auto;height:auto;flex-direction:row;align-items:center;gap:4px;padding:10px 12px calc(10px) ;padding-top:calc(10px + env(safe-area-inset-top));overflow-x:auto;scrollbar-width:none}
   .lid .side::-webkit-scrollbar{display:none}

@@ -28,7 +28,13 @@ export const E = {
   ultimaChave: '',
 };
 
-const VISIVEIS = new Set(['ativo', 'conflito', 'fechou', 'venda_confirmada']);
+const VISIVEIS = new Set(['ativo', 'conflito', 'venda', 'venda_confirmada']);
+/** 13.1: 'fechou' (servidor/app antigo) é o mesmo que 'venda' (venda lançada, aguardando o CTN). */
+export const normStatus = (s) => (s === 'fechou' ? 'venda' : s);
+/** Vendas lançadas aguardando o CTN (nome novo do resumo; o antigo vale até o servidor novo). */
+export const vendasAguardando = () => Number(E.resumo.vendas_aguardando_ctn ?? E.resumo.fechou_aguardando_ctn) || 0;
+/** Sessão de líder que vende usando a carteira própria (13.3). */
+export const ehLider = () => E.sessao?.papel === 'lider';
 export const MEIOS = { visita: 'Visita', whatsapp: 'WhatsApp', ligacao: 'Ligação' };
 export const TEMPS = { quente: 'Quente', morno: 'Morno', frio: 'Frio' };
 export const MOTIVOS_PERDA = [
@@ -40,6 +46,13 @@ export const MOTIVOS_PERDA = [
 export const MOTIVO_OUTRO = 'Outro (descrever)';
 const TEXTO_RECUSA = {
   telefone_invalido: 'Telefone inválido',
+  sem_lead_id: 'Venda sem identificação do cliente',
+  data_venda_invalida: 'Data da venda inválida',
+  hora_venda_invalida: 'Hora da venda inválida',
+  venda_no_futuro: 'A data e a hora da venda estão no futuro',
+  nome_obrigatorio: 'Falta o nome do cliente',
+  cpf_ou_matricula_obrigatorio: 'Precisa do CPF ou da matrícula',
+  lead_ja_encerrado: 'Este cliente já foi encerrado ou confirmado',
   lead_de_outro: 'Este lead é de outro vendedor',
   lead_nao_existe: 'Este lead não existe no servidor',
 };
@@ -86,8 +99,9 @@ function textoEvento(ev) {
     case 'cheguei': return 'Cheguei no endereço';
     case 'agendar': return `Retorno marcado: ${quandoCurto(ev.voltar_em)} · ${(MEIOS[ev.voltar_tipo] || '').toLowerCase()}`;
     case 'temperatura': return `Temperatura: ${TEMPS[ev.temperatura] || ev.temperatura}`;
+    case 'venda': return `Venda lançada · aguardando CTN${ev.matricula ? ` · matrícula ${ev.matricula}` : ''}`;
     case 'desfecho':
-      if (ev.desfecho === 'fechou') return 'Fechou · aguardando CPF no CTN';
+      if (ev.desfecho === 'fechou' || ev.desfecho === 'venda') return 'Venda lançada · aguardando CTN';
       if (ev.desfecho === 'perdido') return `Perdido · ${ev.motivo_perda === MOTIVO_OUTRO ? ev.motivo_texto : ev.motivo_perda}`;
       return 'Não achei';
     case 'editar': return 'Dados corrigidos';
@@ -99,10 +113,11 @@ function leadDoEvento(ev) {
   const agora = new Date();
   return {
     lead_id: ev.lead_id, nome: ev.nome, telefone: ev.telefone, bairro: ev.bairro, endereco: ev.endereco || '',
-    lat: ev.lat ?? null, lng: ev.lng ?? null, temperatura: ev.temperatura, status: 'ativo',
+    lat: ev.lat ?? null, lng: ev.lng ?? null, temperatura: ev.temperatura || 'quente', status: ev.tipo === 'venda' ? 'venda' : 'ativo',
+    cep: ev.cep || '', numero: ev.numero || '', canal: ev.canal || '', email: ev.email || '', matricula: ev.matricula || '', observacao: ev.observacao || '',
     voltar_em: ev.voltar_em || null, voltar_tipo: ev.voltar_tipo || null, dias_sem_contato: 0,
     vence_em: isoLocal(somarDiasUteis(agora, VIDA_UTIL_DIAS)), dias_para_vencer: VIDA_UTIL_DIAS,
-    cpf_mascarado: ev.cpf ? cpfMascarado(ev.cpf) : '', autorizou_contato: !!ev.autorizou_contato,
+    cpf_mascarado: ev.cpf ? cpfMascarado(ev.cpf) : '', autorizou_contato: ev.tipo === 'venda' ? true : !!ev.autorizou_contato,
     criado_em: ev.em, dependentes: ev.dependentes ?? '', necessidade: ev.necessidade || '', historico: [],
   };
 }
@@ -114,8 +129,17 @@ function aplicar(l, ev) {
       break;
     case 'agendar': l.voltar_em = ev.voltar_em; l.voltar_tipo = ev.voltar_tipo; break;
     case 'temperatura': l.temperatura = ev.temperatura; break;
+    case 'venda': {
+      // 13.5: lead da carteira vira 'venda' com os dados que vieram; o telefone fica o do lead.
+      l.status = 'venda'; l.voltar_em = null; l.voltar_tipo = null; l.venda_em = `${ev.data_venda}T${ev.hora_venda}`;
+      for (const k of ['nome', 'email', 'matricula', 'observacao', 'endereco', 'bairro', 'cep', 'numero', 'lat', 'lng', 'local_origem']) {
+        if (ev[k] !== undefined && ev[k] !== '') l[k] = ev[k];
+      }
+      if (ev.cpf) l.cpf_mascarado = cpfMascarado(ev.cpf);
+      break;
+    }
     case 'desfecho':
-      if (ev.desfecho === 'fechou') l.status = 'fechou';
+      if (ev.desfecho === 'fechou' || ev.desfecho === 'venda') l.status = 'venda';
       else if (ev.desfecho === 'perdido') l.status = ev.motivo_perda === 'Já tem o cadastro' ? 'encerrado' : 'perdido';
       else l.status = 'encerrado';
       break;
@@ -132,7 +156,7 @@ function aplicar(l, ev) {
 export function carteira() {
   if (cache) return cache;
   const mapa = new Map();
-  for (const l of E.carteiraServidor) mapa.set(l.lead_id, { ...l, historico: [...(l.historico || [])], _pend: 0 });
+  for (const l of E.carteiraServidor) mapa.set(l.lead_id, { ...l, status: normStatus(l.status), historico: [...(l.historico || [])], _pend: 0 });
   for (const ev of E.fila) {
     const recusado = ev._status === 'recusado';
     let l = mapa.get(ev.lead_id);
@@ -143,7 +167,15 @@ export function carteira() {
       l.historico.unshift({ em: ev.em, tipo: ev.tipo, texto: textoEvento(ev), _fila: true });
       continue;
     }
-    if (!l || recusado) continue;
+    if (ev.tipo === 'venda' && !l && !recusado) {
+      // venda de cliente novo: o lead nasce já como venda lançada
+      l = leadDoEvento(ev); mapa.set(ev.lead_id, l);
+      l.historico.unshift({ em: ev.em, tipo: ev.tipo, texto: textoEvento(ev), _fila: true });
+      l._pend = 1;
+      continue;
+    }
+    if (!l) continue;
+    if (recusado) { if (ev.tipo === 'venda') { l._vendaRecusada = ev._motivo || 'recusado'; l._seqVenda = ev.seq; } continue; }
     aplicar(l, ev);
     l._pend++;
     l.historico.unshift({ em: ev.em, tipo: ev.tipo, texto: textoEvento(ev), _fila: true });
@@ -237,6 +269,7 @@ export const mensagemLogin = (resp) => {
 
 export async function entrar(chave, senha) {
   const vendedor = String(chave || '').trim().toUpperCase();
+  if (ehLider()) return entrarLiderDeNovo(vendedor, senha);
   // Fila de outra pessoa neste celular? Não mistura: primeiro envia a dela.
   const dono = await E.db.get('dono_fila');
   if (E.fila.length && dono && dono !== vendedor) {
@@ -245,7 +278,7 @@ export async function entrar(chave, senha) {
   if (E.demo) return { ok: false, erro: { codigo: 'demo', mensagem: 'Modo demonstração: não entra no servidor.' } };
   const resp = await chamar('login', { vendedor, senha: String(senha || ''), aparelho_id: E.aparelhoId });
   if (!resp.ok) return resp;
-  E.sessao = { token: resp.token, expira_em: resp.expira_em, vendedor: resp.vendedor || { chave: vendedor } };
+  E.sessao = { token: resp.token, expira_em: resp.expira_em, vendedor: resp.vendedor || { chave: vendedor }, ...horarioRota(resp) };
   E.precisaSenha = false;
   E.ultimaChave = vendedor;
   await E.db.set('sessao', E.sessao);
@@ -254,6 +287,66 @@ export async function entrar(chave, senha) {
   await E.db.set('dono_fila', vendedor);
   mudou();
   sincronizar('login');
+  return resp;
+}
+
+/** Horário da rota (CONFIG ROTA_INICIO/ROTA_FIM) se o servidor mandar no login; senão o nativo.js usa 08:00–18:30. */
+function horarioRota(resp) {
+  const r = resp.rota || resp.expediente || resp.config || {};
+  const v = resp.vendedor || {};
+  const inicio = resp.rota_inicio || v.rota_inicio || r.inicio || r.ROTA_INICIO || '';
+  const fim = resp.rota_fim || v.rota_fim || r.fim || r.ROTA_FIM || '';
+  const hm = (x) => (/^\d{1,2}:\d{2}$/.test(String(x)) ? String(x) : '');
+  const o = {};
+  if (hm(inicio)) o.rota_inicio = hm(inicio);
+  if (hm(fim)) o.rota_fim = hm(fim);
+  return o;
+}
+
+/**
+ * 13.3 Líder que vende: a carteira dele usa a MESMA fila e as mesmas telas do vendedor, com o token de líder.
+ * sl = sessão do sistema do líder ({token, expira_em, lider:{chave,nome,unidade,vende}}).
+ * Não mistura com um vendedor já logado neste aparelho nem com fila de outra pessoa.
+ */
+export async function usarSessaoLider(sl) {
+  if (!sl || !sl.token || !sl.lider) return { ok: false, mensagem: 'Entre como líder primeiro.' };
+  if (!sl.lider.vende) return { ok: false, mensagem: 'Seu acesso de líder não tem carteira própria. Fale com a gestão.' };
+  const chave = String(sl.lider.chave || '').toUpperCase();
+  if (E.sessao && !ehLider() && !E.demo) {
+    return { ok: false, mensagem: `Este aparelho está com a conta do vendedor ${E.sessao.vendedor?.chave || ''}. Saia dela antes.` };
+  }
+  const dono = await E.db.get('dono_fila');
+  if (E.fila.length && dono && dono !== chave && !E.demo) {
+    return { ok: false, mensagem: `Este aparelho ainda tem itens de ${dono} para enviar. Entre com ${dono} primeiro.` };
+  }
+  const antes = E.sessao;
+  E.sessao = {
+    token: sl.token, expira_em: sl.expira_em, papel: 'lider',
+    vendedor: { chave, nome: sl.lider.nome || chave, unidade: sl.lider.unidade || '', meta_semana: 0 },
+  };
+  if (E.demo) {
+    // demonstração: mantém a carteira fictícia
+    return { ok: true };
+  }
+  if (!antes || antes.token !== sl.token) { E.precisaSenha = false; await E.db.set('precisa_senha', false); }
+  await E.db.set('sessao', E.sessao);
+  await E.db.set('dono_fila', chave);
+  mudou();
+  if (!antes || antes.token !== sl.token) sincronizar('lider');
+  return { ok: true };
+}
+
+/** Sessão do líder venceu dentro da carteira: entra de novo pelo lider_login e avisa o sistema do líder do token novo. */
+async function entrarLiderDeNovo(chave, senha) {
+  if (E.demo) return { ok: false, erro: { codigo: 'demo', mensagem: 'Modo demonstração: não entra no servidor.' } };
+  const resp = await chamar('lider_login', { lider: chave, senha: String(senha || '') });
+  if (!resp.ok) return resp;
+  if (!resp.lider || !resp.lider.vende) return { ok: false, erro: { codigo: 'negado', mensagem: 'Seu acesso de líder não tem carteira própria.' } };
+  const sl = { token: resp.token, expira_em: resp.expira_em, lider: resp.lider };
+  await E.db.set('sessao_lider', sl);
+  E.sessao = null; // força a troca de token
+  await usarSessaoLider(sl);
+  try { window.dispatchEvent(new CustomEvent('cdt-sessao-lider', { detail: sl })); } catch (_) { /* sem janela (teste) */ }
   return resp;
 }
 
@@ -351,7 +444,7 @@ async function aplicarResultados(lote, resultados) {
       // conflito = lead criado, aguardando o líder (a carteira do servidor mostra o status).
       progresso = true;
       await E.db.filaDel(ev.seq);
-      if (ev.tipo === 'lead_novo' && r.lead_id && r.lead_id !== ev.lead_id) trocaLead.set(ev.lead_id, r.lead_id);
+      if ((ev.tipo === 'lead_novo' || ev.tipo === 'venda') && r.lead_id && r.lead_id !== ev.lead_id) trocaLead.set(ev.lead_id, r.lead_id);
       if (ev.cpf) locais = avisoCpf(locais, r.lead_id || ev.lead_id, String(r.motivo || ''));
     } else if (r.status === 'recusado') {
       progresso = true;

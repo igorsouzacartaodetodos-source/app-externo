@@ -5,6 +5,11 @@ import { ic } from './icones.js';
 import { chamar, codigoErro, mensagemErro } from './api.js';
 import { cepBonito } from './ruas.js';
 import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, telefoneBonito, soDigitos } from './util.js';
+import { E as EV, usarSessaoLider, sair as sairCarteira, ehLider } from './estado.js';
+import {
+  configurarMapa, htmlMapa, montarMapa, pararMapa, atualizarMapa, carregar as carregarMapa, selecionarMapa, trocarDataMapa,
+  preselecionarMapa, limparMapa,
+} from './mapa.js';
 
 const L = {
   db: null,
@@ -25,12 +30,14 @@ const L = {
 const ABAS = [
   ['hoje', 'layout-dashboard', 'Hoje'],
   ['equipe', 'users', 'Equipe'],
+  ['mapa', 'map', 'Mapa'],
   ['leads', 'list-search', 'Leads'],
   ['atencao', 'alert-triangle', 'Atenção'],
   ['vendedores', 'user-cog', 'Vendedores'],
 ];
+// 13.1: 'fechou' (servidor antigo) = 'venda' (venda lançada, aguardando o CTN). Só 'venda_confirmada' conta como venda.
 const STATUS = {
-  ativo: ['ativo', 't-g'], conflito: ['conflito', 't-q'], fechou: ['fechou · aguarda CTN', 't-m'], venda_confirmada: ['venda confirmada', 't-g'],
+  ativo: ['ativo', 't-g'], conflito: ['conflito', 't-q'], venda: ['venda lançada · aguarda CTN', 't-m'], venda_confirmada: ['venda confirmada', 't-g'],
   perdido: ['perdido', 't-n'], encerrado: ['encerrado', 't-n'], devolvido_gestao: ['devolvido à gestão', 't-n'], transferido_interna: ['com a interna', 't-f'],
 };
 const TEMP = { quente: ['Quente', 't-q'], morno: ['Morno', 't-m'], frio: ['Frio', 't-f'] };
@@ -45,7 +52,7 @@ const nomeVend = (chave, reserva = '') => (L.vendedores.find((v) => v.chave === 
 function avVend(chave, nome) {
   const i = Math.max(0, L.vendedores.findIndex((v) => v.chave === chave));
   const [bg, cor] = CORES_AV[i % CORES_AV.length];
-  return `<span class="av" style="background:${bg};color:${cor}" aria-hidden="true">${esc(iniciais(nome || chave))}</span>`;
+  return `<span class="av" style="background:${bg};color:${cor}" aria-hidden="true">${esc(iniciais(String(nome || chave).replace(/\s*\([^)]*\)/g, '')))}</span>`;
 }
 /** "6 + 5 + 3 = 14": as partes somam o total (regra do Igor, 09/12). */
 function soma(lista, campo, total) {
@@ -62,8 +69,11 @@ function quandoL(v) {
   if (mesmoDia(d, ontem)) return `ontem ${hora(d)}`;
   return `${diaCurto(d)}/${String(d.getMonth() + 1).padStart(2, '0')} ${hora(d)}`;
 }
-const CURTO = { fechou: 'fechou', venda_confirmada: 'venda CTN', devolvido_gestao: 'devolvido', transferido_interna: 'interna' };
-const tagStatus = (s, curto = false) => { const [t, c] = STATUS[s] || [s || '?', 't-n']; return `<span class="tag ${c}">${esc(curto && CURTO[s] ? CURTO[s] : t)}</span>`; };
+const CURTO = { venda: 'venda lançada', venda_confirmada: 'venda CTN', devolvido_gestao: 'devolvido', transferido_interna: 'interna' };
+const normSt = (s) => (s === 'fechou' ? 'venda' : s);
+const tagStatus = (s0, curto = false) => { const s = normSt(s0); const [t, c] = STATUS[s] || [s || '?', 't-n']; return `<span class="tag ${c}">${esc(curto && CURTO[s] ? CURTO[s] : t)}</span>`; };
+/** Vendas lançadas (aguardando o CTN): nome novo do servidor 0.5; o antigo 'fechou_declarado' é o mesmo número. */
+const lancadas = (v) => num(v.vendas_lancadas ?? v.fechou_declarado);
 const tagTemp = (t) => { const [x, c] = TEMP[t] || [t || '—', 't-n']; return `<span class="tag ${c}">${esc(x)}</span>`; };
 
 // ---------- API ----------
@@ -84,11 +94,19 @@ const textoErro = (r) => {
 export async function iniciarLider({ db, demo }) {
   L.db = db;
   L.demo = demo;
+  configurarMapa({
+    api,
+    // null = a sessão saiu (a tela já mudou); senão o texto do erro
+    tratarErro: (r) => { const c = codigoErro(r); if (c === 'token_expirado') return null; if (c === 'negado') { sairLider(textoErro(r)); return null; } return textoErro(r); },
+  });
+  // A carteira do líder pode entrar de novo (sessão vencida) pela tela do vendedor: pega o token novo.
+  window.addEventListener('cdt-sessao-lider', (e) => { if (e.detail && e.detail.token) { L.sessao = e.detail; } });
   if (demo) {
     L.sessao = (await import('./lider-demo.js')).sessaoLiderDemo();
     // Só na demonstração: ?sel=<lead_id> abre a ficha (para conferir a tela).
     const sel = new URLSearchParams(location.search).get('sel');
     if (sel) L.leads.sel = sel;
+    preselecionarMapa(new URLSearchParams(location.search).get('vsel'));
   }
   else L.sessao = (await db.get('sessao_lider')) || null;
 }
@@ -98,6 +116,7 @@ async function sairLider(motivo = '') {
   L.erroEntrar = motivo;
   L.vendedores = [];
   L.hoje.r = L.equipe.r = L.vend.r = null; L.leads.lista = L.atencao.lista = null; L.leads.sel = L.atencao.sel = null;
+  limparMapa();
   if (L.db && !L.demo) await L.db.del('sessao_lider');
   if (location.hash !== '#lider') location.hash = '#lider'; else desenharLider(L.tela, '', true);
 }
@@ -108,7 +127,9 @@ function casca(aba, corpo) {
   const s = L.sessao.lider || {};
   return `<div class="lid">
 <nav class="side" aria-label="Menu do líder"><div class="logo-l"><b>CT</b><span>CDT Externos</span></div>
+${s.vende ? `<button type="button" class="ni ni-mais" data-l="lancar">${ic('plus')}Anotar · Venda</button>` : ''}
 ${ABAS.map(([id, icone, txt]) => `<a class="ni ${aba === id ? 'on' : ''}" href="#lider/${id}" ${aba === id ? 'aria-current="page"' : ''}>${ic(icone)}${txt}${id === 'atencao' && ab ? `<em aria-label="${ab} abertos">${ab}</em>` : ''}</a>`).join('')}
+${s.vende ? `<button type="button" class="ni" data-l="minha-carteira">${ic('address-book')}Minha carteira</button>` : ''}
 <div class="me"><div class="a" aria-hidden="true">${esc(iniciais(s.nome || s.chave))}</div><div class="txt"><div style="font-weight:700;font-size:14px">${esc(s.nome || s.chave || '')}</div><div style="font-size:12px;color:#B9D3C4">${esc(s.unidade || '')}${L.demo ? ' · demo' : ''}</div></div><button type="button" data-l="sair" aria-label="Sair do sistema do líder">${ic('logout')}</button></div>
 </nav>
 <main class="main">${corpo}${L.demo ? '<div class="note" style="text-align:center;margin-top:16px">Demonstração · dados fictícios</div>' : ''}</main></div>`;
@@ -161,18 +182,18 @@ function telaHoje() {
     if (num(v.retornos_atrasados)) return '<span class="tag t-m">retorno atrasado</span>';
     return '<span class="tag t-g">em dia</span>';
   };
-  const cols = [['leads_novos', 'Leads novos'], ['contatos', 'Contatos'], ['contatos_com_conversa', 'Com conversa'], ['visitas_validadas', 'Visitas validadas'], ['fechou_declarado', 'Fechou (declar.)'], ['vendas_confirmadas', 'Vendas CTN'], ['perdidos', 'Perdidos'], ['carteira_ativa', 'Carteira'], ['retornos_hoje', 'Retornos hoje']];
+  const cols = [['leads_novos', 'Leads novos'], ['contatos', 'Contatos'], ['contatos_com_conversa', 'Com conversa'], ['visitas_validadas', 'Visitas conferidas'], ['vendas_lancadas', 'Vendas lançadas'], ['vendas_confirmadas', 'Vendas CTN'], ['perdidos', 'Perdidos'], ['carteira_ativa', 'Carteira'], ['retornos_hoje', 'Retornos hoje']];
   const tabela = `<div class="card"><div class="lbl">Por vendedor · ${esc(ROTULO_PER[st.periodo].replace('do ', '').replace('da ', ''))}</div><div class="rola"><table>
 <thead><tr><th>Vendedor</th>${cols.map(([c, t]) => `<th>${t}${agora && ['carteira_ativa', 'retornos_hoje'].includes(c) ? ' (agora)' : ''}</th>`).join('')}<th>Último envio</th><th></th></tr></thead><tbody>
-${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td>${cols.map(([c]) => `<td>${c === 'vendas_confirmadas' ? `<b>${fmt(v[c])}</b>` : c === 'carteira_ativa' ? `${fmt(v[c])}/${fmt(v.teto || 30)}` : fmt(v[c])}</td>`).join('')}<td>${esc(quandoL(v.ultimo_sync_em))}</td><td>${situacao(v)}</td></tr>`).join('')}
-<tr class="total"><td style="padding-left:12px">Equipe</td>${cols.map(([c]) => `<td>${c === 'carteira_ativa' ? `${fmt(e[c])}/${fmt(e.teto)}` : fmt(e[c])}</td>`).join('')}<td></td><td></td></tr></tbody></table></div>
+${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td>${cols.map(([c]) => `<td>${c === 'vendas_confirmadas' ? `<b>${fmt(v[c])}</b>` : c === 'vendas_lancadas' ? fmt(lancadas(v)) : c === 'carteira_ativa' ? `${fmt(v[c])}/${fmt(v.teto || 30)}` : fmt(v[c])}</td>`).join('')}<td>${esc(quandoL(v.ultimo_sync_em))}</td><td>${situacao(v)}</td></tr>`).join('')}
+<tr class="total"><td style="padding-left:12px">Equipe</td>${cols.map(([c]) => `<td>${c === 'carteira_ativa' ? `${fmt(e[c])}/${fmt(e.teto)}` : c === 'vendas_lancadas' ? fmt(lancadas(e)) : fmt(e[c])}</td>`).join('')}<td></td><td></td></tr></tbody></table></div>
 <div class="note">${esc(soma(vs, 'leads_novos', e.leads_novos))} leads novos · ${esc(soma(vs, 'contatos', e.contatos))} contatos · ${esc(soma(vs, 'vendas_confirmadas', e.vendas_confirmadas))} vendas confirmadas · ${esc(soma(vs, 'perdidos', e.perdidos))} perdidos</div></div>`;
 
   const topoF = Math.max(1, num(e.leads_novos), num(e.contatos_com_conversa));
   const barra = (t, v, cor) => `<div class="row" style="gap:8px;margin-bottom:8px"><span style="width:128px;font-size:12.5px">${t}</span><div class="bar" style="flex:1"><i style="width:${Math.round((num(v) / topoF) * 100)}%;background:${cor}"></i></div><b style="width:34px;text-align:right">${fmt(v)}</b></div>`;
   const vc = num(e.vendas_confirmadas); const pd = num(e.perdidos);
   const funil = `<div class="card"><div class="lbl">Funil ${ROTULO_PER[st.periodo]}</div>
-${barra('Leads novos', e.leads_novos, '#9CC9AE')}${barra('Contatos com conversa', e.contatos_com_conversa, '#6DB38C')}${barra('Fechou (declarado)', e.fechou_declarado, '#4FA678')}${barra('Vendas confirmadas', e.vendas_confirmadas, '#2E8B57')}
+${barra('Leads novos', e.leads_novos, '#9CC9AE')}${barra('Contatos com conversa', e.contatos_com_conversa, '#6DB38C')}${barra('Vendas lançadas', lancadas(e), '#4FA678')}${barra('Vendas confirmadas', e.vendas_confirmadas, '#2E8B57')}
 <div class="note">Conversão = vendas ÷ (vendas + perdidos) = ${fmt(vc)} ÷ (${fmt(vc)} + ${fmt(pd)}) = ${pct(e.conversao)} · encerrados ficam fora</div></div>`;
   const carteira = `<div class="card"><div class="lbl">Carteira agora${agora ? ' · retrato de hoje, não da data escolhida' : ''}</div>
 <div class="row" style="justify-content:space-between"><b>${fmt(e.carteira_ativa)} de ${fmt(e.teto)}</b><span class="sub">${esc(soma(vs, 'carteira_ativa', e.carteira_ativa))}</span></div>
@@ -207,12 +228,12 @@ function telaEquipe() {
     const p = meta ? Math.min(100, Math.round((vend / meta) * 100)) : 0;
     return `<td><div class="row" style="justify-content:flex-end;gap:8px"><div class="bar" style="width:70px"><i style="width:${p}%"></i></div><b>${fmt(vend)}</b> de ${fmt(meta)}</div></td>
 <td>${num(v.faltam_semana) ? `<b style="color:${tot ? 'inherit' : '#A8301F'}">${fmt(v.faltam_semana)}</b>` : '<span class="tag t-g">meta batida</span>'}</td>
-<td>${fmt(v.fechou_declarado)}</td><td>${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)}</td>
+<td>${fmt(lancadas(v))}</td><td>${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)}</td>
 <td>${num(v.vence_em_3_dias) && !tot ? `<span class="tag t-m">${fmt(v.vence_em_3_dias)}</span>` : fmt(v.vence_em_3_dias)}</td>
 <td>${num(v.sem_contato_5_dias) >= 5 && !tot ? `<span class="tag t-q">${fmt(v.sem_contato_5_dias)}</span>` : fmt(v.sem_contato_5_dias)}</td>
 <td>${fmt(v.conflitos)}</td><td>${fmt(v.retornos_atrasados)}</td><td>${tot ? '' : esc(quandoL(v.ultimo_sync_em))}</td>`;
   };
-  const tabela = `<div class="card"><div class="rola"><table><thead><tr><th>Vendedor</th><th>Vendas × meta</th><th>Faltam</th><th>Fechou (declarado)</th><th>Carteira</th><th>Vence em 3 dias</th><th>Sem contato 5 dias</th><th>Conflitos</th><th>Retornos atrasados</th><th>Último envio</th></tr></thead><tbody>
+  const tabela = `<div class="card"><div class="rola"><table><thead><tr><th>Vendedor</th><th>Vendas × meta</th><th>Faltam</th><th>Vendas lançadas (aguardam CTN)</th><th>Carteira</th><th>Vence em 3 dias</th><th>Sem contato 5 dias</th><th>Conflitos</th><th>Retornos atrasados</th><th>Último envio</th></tr></thead><tbody>
 ${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td>${linha(v)}</tr>`).join('')}
 <tr class="total"><td style="padding-left:12px">Equipe</td>${linha(e, true)}</tr></tbody></table></div>
 <div class="note">Carteira, vence em 3 dias, sem contato, conflitos e retornos atrasados: retrato de agora${st.data !== hojeTxt() ? ', não da semana escolhida' : ''}.</div><div class="note" style="margin-top:4px">${esc(soma(vs, 'vendas_semana', e.vendas_semana))} vendas de ${esc(soma(vs, 'meta_semana', e.meta_semana))} de meta · faltam ${esc(soma(vs, 'faltam_semana', e.faltam_semana))} · carteira ${esc(soma(vs, 'carteira_ativa', e.carteira_ativa))} · vencem em 3 dias ${esc(soma(vs, 'vence_em_3_dias', e.vence_em_3_dias))} · sem contato 5 dias ${esc(soma(vs, 'sem_contato_5_dias', e.sem_contato_5_dias))}</div></div>`;
@@ -246,7 +267,7 @@ function telaLeads() {
   if (!st.lista) return topo + filtros + (estadoCarga(st, 'recarregar') || carregando);
   const lista = st.lista;
   const contagem = {};
-  lista.forEach((l) => { contagem[l.status] = (contagem[l.status] || 0) + 1; });
+  lista.forEach((l) => { const s = normSt(l.status); contagem[s] = (contagem[s] || 0) + 1; });
   const partes = Object.entries(contagem).map(([k, n]) => `${n} ${(STATUS[k] || [k])[0]}`);
   const tabela = `<div class="card">${filtros}<div class="rola"><table><thead><tr><th>Nome · bairro</th><th class="esq">Vendedor</th><th class="esq">Temperatura</th><th class="esq">Status</th><th>Vence em</th></tr></thead><tbody>
 ${lista.map((l) => `<tr class="clica ${st.sel === l.lead_id ? 'sel' : ''}" data-l="abrir-lead" data-id="${esc(l.lead_id)}" tabindex="0" aria-label="Abrir ${esc(l.nome)}"><td><b>${esc(l.nome)}</b><div class="sub" style="font-size:12px">${esc(l.bairro || '')}</div></td><td class="esq">${esc(nomeVend(l.vendedor, l.vendedor_nome))}</td><td class="esq">${tagTemp(l.temperatura)}</td><td class="esq">${tagStatus(l.status, true)}</td><td>${['ativo', 'conflito'].includes(l.status) ? `${fmt(l.dias_para_vencer)} ${num(l.dias_para_vencer) === 1 ? 'dia' : 'dias'}` : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="vazio">Nenhum lead com esse filtro.</td></tr>'}
@@ -260,12 +281,14 @@ function fichaLead(l) {
   const vida = ['ativo', 'conflito'].includes(l.status) ? `dia ${fmt(Math.max(0, 10 - num(l.dias_para_vencer)))} de 10 úteis · vence ${dataBR(l.vence_em)}` : '—';
   const cpf = soDigitos(l.cpf);
   const cpfTxt = cpf.length === 11 ? `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}` : '';
-  const desf = l.status === 'perdido' ? `Perdido · ${l.motivo_perda === 'Outro (descrever)' ? l.motivo_texto : l.motivo_perda}` : l.status === 'venda_confirmada' ? `Venda CTN ${dataBR(l.venda_data_ctn)}${l.matricula ? ` · matrícula ${l.matricula}` : ''}` : l.status === 'fechou' ? 'Fechou (declarado) · aguardando CPF no CTN' : '—';
+  const st = normSt(l.status);
+  const vendaEm = data(l.venda_em);
+  const desf = st === 'perdido' ? `Perdido · ${l.motivo_perda === 'Outro (descrever)' ? l.motivo_texto : l.motivo_perda}` : st === 'venda_confirmada' ? `Venda CTN ${dataBR(l.venda_data_ctn)}${l.matricula ? ` · matrícula ${l.matricula}` : ''}` : st === 'venda' ? `Venda lançada${vendaEm ? ` ${dataBR(l.venda_em)} ${hora(vendaEm)}` : ''}${l.matricula ? ` · matrícula ${l.matricula}` : ''} · aguardando o CTN` : '—';
   const caixa = (k, v, extra = '') => `<div class="caixa"><div class="k">${k}</div><b ${extra}>${v}</b></div>`;
   const botoes = [];
-  if (['fechou', 'ativo'].includes(l.status)) botoes.push(`<button type="button" class="btn b-dark" data-l="confirmar-venda" data-id="${esc(l.lead_id)}">${ic('file-certificate')} Confirmar venda</button>`);
+  if (['venda', 'ativo'].includes(st)) botoes.push(`<button type="button" class="btn b-dark" data-l="confirmar-venda" data-id="${esc(l.lead_id)}">${ic('file-certificate')} Confirmar venda</button>`);
   if (l.status === 'conflito') botoes.push(`<button type="button" class="btn b-dark" data-l="conflito" data-id="${esc(l.lead_id)}">${ic('arrows-exchange')} Resolver conflito</button>`);
-  if (['ativo', 'fechou', 'devolvido_gestao'].includes(l.status)) botoes.push(`<button type="button" class="btn b-out" data-l="transferir" data-id="${esc(l.lead_id)}">${ic('arrow-right')} Transferir</button>`);
+  if (['ativo', 'venda', 'devolvido_gestao'].includes(st)) botoes.push(`<button type="button" class="btn b-out" data-l="transferir" data-id="${esc(l.lead_id)}">${ic('arrow-right')} Transferir</button>`);
   return `<div class="card ficha" aria-label="Ficha do lead">
 <div class="row" style="justify-content:space-between;align-items:flex-start"><div class="row"><span class="av" style="width:48px;height:48px;border-radius:15px;font-size:16px;background:#FDE3DF;color:#A8301F">${esc(iniciais(l.nome))}</span><div><div style="font-size:20px;font-weight:700">${esc(l.nome)}</div><div class="sub">${esc([l.endereco, l.bairro, l.cep ? `CEP ${cepBonito(l.cep)}` : ''].filter(Boolean).join(' · '))}</div></div></div>
 <button type="button" class="btn b-out" data-l="fechar-ficha" aria-label="Fechar ficha" style="padding:0 10px">${ic('x')}</button></div>
@@ -276,6 +299,7 @@ ${caixa('Vendedor', esc(`${nomeVend(l.vendedor, l.vendedor_nome)} · ${l.vendedo
 ${caixa('Vida útil', esc(vida))}${caixa('Retorno', esc(l.voltar_em ? `${quandoL(l.voltar_em)} · ${l.voltar_tipo || ''}` : '—'))}
 ${caixa('Anotado', esc(quandoL(l.criado_em)))}${caixa('Último contato', esc(quandoL(l.ultimo_contato_em)))}
 ${caixa('Dependentes', esc(l.dependentes === '' || l.dependentes == null ? '—' : String(l.dependentes)))}${caixa('Necessidade', esc(l.necessidade || '—'))}
+${l.email ? caixa('E-mail', esc(l.email)) : ''}${l.observacao ? caixa('Observação', esc(l.observacao)) : ''}
 </div>
 ${caixa('Desfecho', esc(desf)).replace('class="caixa"', 'class="caixa" style="margin-top:8px"')}
 ${botoes.length ? `<div class="row" style="flex-wrap:wrap;margin-top:14px">${botoes.join('')}</div>` : ''}
@@ -396,6 +420,7 @@ const CARGAS = {
       return r;
     });
   },
+  async mapa() { await garantirVendedores(); }, // os dados do mapa: montarMapa() / carregarMapa()
   async vendedores() {
     const st = L.vend;
     await carregar(st, async () => {
@@ -413,8 +438,11 @@ function redesenhar() {
   const foco = document.activeElement && document.activeElement.id;
   const rol = window.scrollY;
   if (!L.sessao) { t.innerHTML = telaEntrarLider(); return; }
-  const corpo = { hoje: telaHoje, equipe: telaEquipe, leads: telaLeads, atencao: telaAtencao, vendedores: telaVendedores }[L.aba] || telaHoje;
+  // Mapa: não recria a tela (perderia o zoom e o Leaflet); só atualiza o painel e as camadas.
+  if (L.aba === 'mapa' && document.getElementById('mapa-l')) { atualizarMapa(); return; }
+  const corpo = { hoje: telaHoje, equipe: telaEquipe, mapa: htmlMapa, leads: telaLeads, atencao: telaAtencao, vendedores: telaVendedores }[L.aba] || telaHoje;
   t.innerHTML = casca(L.aba, corpo());
+  if (L.aba === 'mapa') montarMapa();
   window.scrollTo(0, rol);
   if (foco) { const el = document.getElementById(foco); if (el) el.focus({ preventScroll: true }); }
 }
@@ -424,8 +452,10 @@ export function desenharLider(tela, aba, trocouTela) {
   L.tela = tela;
   tela.dataset.tela = 'lider';
   L.aba = ABAS.some(([id]) => id === aba) ? aba : 'hoje';
+  if (L.aba !== 'mapa' || trocouTela) pararMapa(); // saiu do mapa (ou vai montar de novo)
   if (!L.sessao) { tela.innerHTML = telaEntrarLider(); return; }
   if (!aba && location.hash !== '#lider/hoje') { location.hash = '#lider/hoje'; return; }
+  if (trocouTela) tela.innerHTML = ''; // tela nova: o mapa (se for o caso) é montado do zero
   redesenhar();
   if (trocouTela) { fecharJanela(); window.scrollTo(0, 0); CARGAS[L.aba](); }
 }
@@ -487,7 +517,17 @@ function leadSel(id) { return (L.leads.lista || []).find((l) => l.lead_id === id
 const opcoesVend = (excluir) => L.vendedores.filter((v) => v.chave !== excluir && v.ativo !== false).map((v) => `<option value="${esc(v.chave)}">${esc(v.nome)} · ${esc(v.chave)}</option>`).join('');
 
 const ACOES = {
-  async sair() { if (confirm('Sair do sistema do líder neste aparelho?')) await sairLider(''); },
+  async sair() {
+    // Líder que vende: a carteira dele usa a fila do aparelho; só sai com tudo enviado.
+    if (ehLider() && EV.fila.length) { toast(`Ainda há ${EV.fila.length} ${EV.fila.length === 1 ? 'item' : 'itens'} da sua carteira para enviar. Envie antes de sair.`); return; }
+    if (!confirm('Sair do sistema do líder neste aparelho?')) return;
+    if (ehLider()) await sairCarteira();
+    await sairLider('');
+  },
+  async 'minha-carteira'() { await abrirCarteira('#carteira'); },
+  async lancar() { await abrirCarteira('#mais'); },
+  'mapa-sel'(b) { selecionarMapa(b.dataset.id); },
+  'mapa-recarregar'() { carregarMapa(); },
   recarregar() { CARGAS[L.aba](); },
   periodo(b) { L.hoje.periodo = b.dataset.v; CARGAS.hoje(); },
   'alertas-status'(b) { L.atencao.status = b.dataset.v; L.atencao.sel = null; CARGAS.atencao(); },
@@ -593,6 +633,13 @@ const ACOES = {
   },
 };
 
+/** 13.3: líder que vende abre a própria carteira (mesmas telas e fila do vendedor, com o token de líder). */
+async function abrirCarteira(destino) {
+  const r = await usarSessaoLider(L.sessao);
+  if (!r.ok) { toast(r.mensagem || 'Não deu para abrir a sua carteira.'); return; }
+  location.hash = destino;
+}
+
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-l]');
   if (!b || !b.closest('.lid')) return;
@@ -608,6 +655,7 @@ document.addEventListener('change', (e) => {
   const id = e.target.id;
   if (id === 'l-data-hoje' && e.target.value) { L.hoje.data = e.target.value; CARGAS.hoje(); }
   if (id === 'l-data-equipe' && e.target.value) { L.equipe.data = e.target.value; CARGAS.equipe(); }
+  if (id === 'l-data-mapa' && e.target.value) trocarDataMapa(e.target.value);
   if (id === 'l-f-vend') { L.leads.vendedor = e.target.value; CARGAS.leads(); }
   if (id === 'l-f-status') { L.leads.status = e.target.value; CARGAS.leads(); }
 });
@@ -630,7 +678,7 @@ document.addEventListener('submit', async (e) => {
     const r = await api('lider_login', { lider: chave, senha });
     botao.disabled = false;
     if (!r.ok) return mostrar(textoErro(r));
-    L.sessao = { token: r.token, expira_em: r.expira_em, lider: r.lider || { chave } };
+    L.sessao = { token: r.token, expira_em: r.expira_em, lider: { chave, ...(r.lider || {}), vende: !!(r.lider && r.lider.vende) } };
     L.erroEntrar = '';
     if (!L.demo) await L.db.set('sessao_lider', L.sessao);
     location.hash = '#lider/hoje';

@@ -1,7 +1,7 @@
 // Modo demonstração (?demo=1): carteira FICTÍCIA em memória, sem rede e sem gravar no aparelho.
 // Serve só para conferir as telas. Nomes inventados, telefones (11) 90000-00NN, nenhum dado real.
 // Números que fecham: ativos 24 = 6 quentes + 11 mornos + 7 frios (23 do "servidor" + 1 na fila);
-// vendas da semana 4 de 10 (faltam 6); 2 "fechou" aguardando CPF no CTN, fora dos ativos.
+// vendas da semana 4 de 10 (faltam 6); 2 vendas lançadas aguardando o CTN, fora dos ativos.
 import { isoLocal, somarDiasUteis } from './util.js';
 
 function em(diasAtras, h, m = 0) {
@@ -37,7 +37,7 @@ function L(nome, bairro, temperatura, diasParaVencer, extra = {}) {
     nome, bairro, temperatura,
     telefone: `119000000${String(n).padStart(2, '0')}`,
     endereco: extra.endereco || '',
-    lat: null, lng: null,
+    lat: null, lng: null, matricula: extra.matricula || '',
     status: extra.status || 'ativo',
     voltar_em: extra.voltar_em || null,
     voltar_tipo: extra.voltar_tipo || null,
@@ -87,9 +87,9 @@ export function dadosDemo() {
     L('Ivo L.', 'Parque Santo Antônio', 'frio', 10),
     L('Rosa E.', 'Jardim São Luís', 'frio', 5),
     L('Alan T.', 'Piraporinha', 'frio', 8, { autorizou_contato: false }),
-    // Fechou, aguardando CPF no CTN (2; não contam nos ativos)
-    L('Edna K.', 'Jardim Ângela', 'quente', 10, { status: 'fechou', cpf_mascarado: '•••.•••.•••-00' }),
-    L('Wagner B.', 'Capão Redondo', 'morno', 10, { status: 'fechou' }),
+    // Venda lançada, aguardando o CTN (2; não contam nos ativos)
+    L('Edna K.', 'Jardim Ângela', 'quente', 10, { status: 'venda', cpf_mascarado: '•••.•••.•••-00' }),
+    L('Wagner B.', 'Capão Redondo', 'morno', 10, { status: 'venda', matricula: '900456' }),
   ];
   const fila = [{
     evento_id: 'demo-evento-1', tipo: 'lead_novo', em: em(0, 9, 12), lead_id: 'demo-novo',
@@ -100,7 +100,7 @@ export function dadosDemo() {
     kv: {
       sessao: { token: 'demo', expira_em: null, vendedor: { chave: 'TG99', nome: 'Vendedor Demonstração', unidade: "M'Boi Mirim", meta_semana: 10 } },
       carteira,
-      resumo: { vendas_confirmadas_mes: 11, vendas_confirmadas_semana: 4, fechou_aguardando_ctn: 2, meta_semana: 10, ativos: 24, teto: 30 },
+      resumo: { vendas_confirmadas_mes: 11, vendas_confirmadas_semana: 4, vendas_aguardando_ctn: 2, fechou_aguardando_ctn: 2, meta_semana: 10, ativos: 24, teto: 30 },
       avisos: [
         { tipo: 'vence_logo', lead_id: 'demo-3', texto: 'Marcos C. vence em 2 dias úteis. Faça um contato.' },
         { tipo: 'conflito', lead_id: 'demo-4', texto: 'Tânia M.: telefone anotado por outro vendedor. Aguardando o líder.' },

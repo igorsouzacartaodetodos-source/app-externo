@@ -29,11 +29,11 @@ h1{font-size:27px;font-weight:700;letter-spacing:-.4px}
 
 /* Barra de abas flutuante */
 .tab{position:fixed;left:50%;transform:translateX(-50%);width:calc(100% - 32px);max-width:448px;bottom:calc(22px + env(safe-area-inset-bottom));height:66px;background:#fff;border-radius:33px;box-shadow:0 6px 24px rgba(15,61,46,.16);display:flex;align-items:center;justify-content:space-around;padding:0 8px;z-index:20}
-.tab>a{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;color:#6E7F75;gap:2px;width:64px;min-height:56px}
-.tab>a .ic{font-size:23px}
+.tab>a,.tab>button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;color:#6E7F75;gap:2px;width:64px;min-height:56px}
+.tab>a .ic,.tab>button .ic{font-size:23px}
 .tab>a.on{color:var(--verde);font-weight:700}
-.tab>a.fab{width:58px;height:58px;min-height:58px;border-radius:50%;background:var(--limao);color:var(--verde);margin-top:-26px;box-shadow:0 6px 16px rgba(120,160,20,.4)}
-.tab>a.fab .ic{font-size:30px}
+.tab>.fab{width:58px;height:58px;min-height:58px;border-radius:50%;background:var(--limao);color:var(--verde);margin-top:-26px;box-shadow:0 6px 16px rgba(120,160,20,.4)}
+.tab>.fab .ic{font-size:30px}
 .tab.acoes{height:78px;bottom:calc(18px + env(safe-area-inset-bottom));padding:0 14px;gap:10px}
 .tab.acoes .btn{flex:1}
 
@@ -87,7 +87,11 @@ button[aria-checked="true"] .chave::after{left:25px}
 .lista-conta .ic{font-size:22px;color:#0F6B45}
 .lista-conta .ic.ic-ruim{color:#A8301F}
 .lista-conta .val{color:var(--cinza);font-size:14px;text-align:right}
-.lead-card{display:block;width:100%;text-align:left;margin-bottom:10px;padding:13px 16px}
+.lead-card{display:flex;width:100%;text-align:left;margin-bottom:10px;padding:0}
+.lead-card .lc-corpo{display:block;flex:1;min-width:0;padding:13px 16px}
+.lc-venda{flex:none;width:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-left:1px solid #EEF1EB;background:#F6FBE4;color:#3F5A00;font-size:12px;font-weight:700}
+.lc-venda .ic{font-size:22px}
+.lc-venda:active{background:var(--limao)}
 .nome{font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .linha1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .faixa{height:5px}
@@ -143,3 +147,23 @@ button[aria-checked="true"] .chave::after{left:25px}
 .inp.curto{max-width:140px}
 .mini-abre{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px;font-weight:600;color:#5E6F65;min-height:34px;margin-top:8px;padding:0 12px;border:0;border-radius:12px;background:#fff;box-shadow:0 1px 6px rgba(15,61,46,.06);cursor:pointer}
 .mini-abre .ic{font-size:15px}
+
+/* v0.5: + (Anotar lead · Registrar venda), venda, visita passo a passo, cartão da rota */
+.opcao-grande{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:12px 16px;margin-bottom:10px;text-align:left;background:#fff;border-radius:20px;box-shadow:0 2px 12px rgba(15,61,46,.07)}
+.opcao-grande b{display:block;font-size:17px;font-weight:700}
+.opcao-grande span>span{display:block;font-size:13px;color:var(--cinza);margin-top:2px;font-weight:500;line-height:1.3}
+.opcao-grande>.ic{font-size:20px;color:#8A9A90;flex:none}
+.opcao-grande[aria-pressed="true"]{box-shadow:0 0 0 2px var(--verde),0 2px 12px rgba(15,61,46,.07)}
+.og-ic{width:48px;height:48px;border-radius:16px;display:flex;align-items:center;justify-content:center;flex:none;background:#EEF4EA;color:var(--verde)}
+.og-ic .ic{font-size:26px}
+.og-verde{background:var(--verde);color:var(--limao)}.og-lime{background:var(--limao);color:var(--verde)}
+.bolinhas{display:flex;gap:7px;align-items:center;justify-content:center}
+.bolinhas i{width:8px;height:8px;border-radius:50%;background:#CBD6C8}
+.bolinhas i.feito{background:#7FA81C}.bolinhas i.agora{width:22px;border-radius:4px;background:var(--verde)}
+.folha h2.pergunta{font-size:24px;text-align:center;margin:14px 0 16px}
+#folha-visita{min-height:62vh}
+.linha-cli{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:8px}
+.linha-cli>.ic{font-size:20px;color:#8A9A90}
+.rota-card .rota-item{display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid #EEF1EB;font-size:13.5px;line-height:1.3}
+.rota-card .rota-item .btn{width:auto;min-height:40px;padding:0 14px}
+.rota-card .ri-ic{color:#A8301F;font-size:20px;display:flex}

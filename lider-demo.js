@@ -34,20 +34,22 @@ const VEND = [
   { chave: 'TG81', nome: 'Bruno', ativo: true },
   { chave: 'TG82', nome: 'Tânia', ativo: true },
   { chave: 'TG83', nome: 'Léo', ativo: true },
+  { chave: 'L90', nome: 'Líder Demonstração (líder)', ativo: true, e_lider: true }, // 13.3: líder que vende, sem meta
 ];
-// leads_novos, contatos, com conversa, visitas validadas, fechou declarado, vendas confirmadas, perdidos, encerrados
+// leads_novos, contatos, com conversa, visitas conferidas, vendas lançadas, vendas confirmadas, perdidos, encerrados
 const POR_PERIODO = {
-  dia: [[3, 6, 4, 2, 1, 1, 1, 0], [2, 5, 3, 1, 1, 1, 0, 1], [1, 3, 1, 0, 0, 0, 1, 0]],
-  semana: [[12, 30, 20, 9, 5, 6, 3, 1], [10, 26, 17, 7, 4, 5, 2, 1], [7, 18, 9, 4, 2, 3, 4, 2]],
-  mes: [[38, 95, 61, 27, 17, 19, 9, 3], [33, 84, 55, 22, 14, 15, 8, 4], [25, 60, 31, 14, 9, 11, 12, 5]],
+  dia: [[3, 6, 4, 2, 1, 1, 1, 0], [2, 5, 3, 1, 1, 1, 0, 1], [1, 3, 1, 0, 0, 0, 1, 0], [0, 1, 1, 0, 1, 0, 0, 0]],
+  semana: [[12, 30, 20, 9, 5, 6, 3, 1], [10, 26, 17, 7, 4, 5, 2, 1], [7, 18, 9, 4, 2, 3, 4, 2], [1, 3, 2, 1, 1, 1, 0, 0]],
+  mes: [[38, 95, 61, 27, 17, 19, 9, 3], [33, 84, 55, 22, 14, 15, 8, 4], [25, 60, 31, 14, 9, 11, 12, 5], [3, 8, 5, 2, 2, 2, 1, 0]],
 };
-const CAMPOS = ['leads_novos', 'contatos', 'contatos_com_conversa', 'visitas_validadas', 'fechou_declarado', 'vendas_confirmadas', 'perdidos', 'encerrados'];
+const CAMPOS = ['leads_novos', 'contatos', 'contatos_com_conversa', 'visitas_validadas', 'vendas_lancadas', 'vendas_confirmadas', 'perdidos', 'encerrados'];
 const FIXOS = [
-  { carteira_ativa: 24, vence_em_3_dias: 1, sem_contato_5_dias: 2, conflitos: 0, retornos_hoje: 4, retornos_atrasados: 0, vendas_semana: 6, min_sync: 5 },
-  { carteira_ativa: 21, vence_em_3_dias: 1, sem_contato_5_dias: 3, conflitos: 0, retornos_hoje: 3, retornos_atrasados: 0, vendas_semana: 5, min_sync: 22 },
-  { carteira_ativa: 28, vence_em_3_dias: 2, sem_contato_5_dias: 5, conflitos: 1, retornos_hoje: 2, retornos_atrasados: 2, vendas_semana: 3, min_sync: 60 * 20 },
+  { carteira_ativa: 24, vence_em_3_dias: 1, sem_contato_5_dias: 2, conflitos: 0, retornos_hoje: 4, retornos_atrasados: 0, vendas_semana: 6, min_sync: 5, meta: 10 },
+  { carteira_ativa: 21, vence_em_3_dias: 1, sem_contato_5_dias: 3, conflitos: 0, retornos_hoje: 3, retornos_atrasados: 0, vendas_semana: 5, min_sync: 22, meta: 10 },
+  { carteira_ativa: 28, vence_em_3_dias: 2, sem_contato_5_dias: 5, conflitos: 1, retornos_hoje: 2, retornos_atrasados: 2, vendas_semana: 3, min_sync: 60 * 20, meta: 10 },
+  { carteira_ativa: 4, vence_em_3_dias: 0, sem_contato_5_dias: 0, conflitos: 0, retornos_hoje: 1, retornos_atrasados: 0, vendas_semana: 1, min_sync: 40, meta: 0 },
 ];
-const VENDAS_MES = [19, 15, 11];
+const VENDAS_MES = [19, 15, 11, 2];
 
 let estado = null;
 
@@ -63,8 +65,8 @@ function criar() {
   const nomes = ['Maria L.', 'Carlos P.', 'Ana R.', 'Marcos C.', 'Rita S.', 'Paulo N.', 'Joana F.', 'Sérgio T.', 'Vera N.', 'Diego M.', 'Edna K.', 'Wagner B.', 'Lúcia B.', 'Hélio G.'];
   const bairros = ['Jardim Ângela', 'Capão Redondo', 'Piraporinha', 'Jardim São Luís', 'Parque Santo Antônio', 'Jardim Herculano'];
   const temps = ['quente', 'morno', 'frio'];
-  // status por lead (14): 9 ativos + 1 conflito + 2 fechou + 1 venda confirmada + 1 perdido
-  const status = ['ativo', 'ativo', 'ativo', 'ativo', 'conflito', 'ativo', 'fechou', 'ativo', 'ativo', 'fechou', 'venda_confirmada', 'ativo', 'perdido', 'ativo'];
+  // status por lead (14): 9 ativos + 1 conflito + 2 venda lançada + 1 venda confirmada + 1 perdido
+  const status = ['ativo', 'ativo', 'ativo', 'ativo', 'conflito', 'ativo', 'venda', 'ativo', 'ativo', 'venda', 'venda_confirmada', 'ativo', 'perdido', 'ativo'];
   const leads = nomes.map((nome, i) => {
     const v = VEND[i % 3].chave;
     const dias = [2, 6, 9, 3, 8, 5, 10, 7, 4, 10, 10, 9, 0, 1][i];
@@ -73,14 +75,15 @@ function criar() {
       lead_id: `demo-lider-${i + 1}`, vendedor: st === 'conflito' ? 'TG83' : v, nome, telefone: `119000001${p2(i + 1)}`,
       bairro: bairros[i % bairros.length], endereco: i % 2 ? `Rua das Flores, ${100 + i * 7}` : '',
       canal: i === 3 ? 'Externo (ponto fixo)' : 'Externo (rua)', temperatura: temps[i % 3], status: st,
-      desfecho: st === 'perdido' ? 'perdido' : st === 'fechou' || st === 'venda_confirmada' ? 'fechou' : '',
+      desfecho: st === 'perdido' ? 'perdido' : st === 'venda' || st === 'venda_confirmada' ? 'venda' : '',
       motivo_perda: st === 'perdido' ? 'Vai ver com o cônjuge/terceiro' : '', motivo_texto: '',
       autorizou_contato: i % 4 !== 3, voltar_em: i < 3 ? diasAtras(-1, 10 + i) : null, voltar_tipo: i < 3 ? 'visita' : null,
       criado_em: diasAtras(12 - (i % 6), 9, 30), ultimo_contato_em: diasAtras(10 - dias, 15, 20),
       vence_em: dataTxt(somarDiasUteis(new Date(), dias)), dias_para_vencer: dias, dias_sem_contato: 10 - dias,
       dependentes: i % 3, necessidade: i % 2 ? 'dentista para os filhos' : '',
-      cpf: i % 3 === 0 || st === 'fechou' || st === 'venda_confirmada' ? cpfFicticio(100200300 + i * 1111) : '',
-      venda_data_ctn: st === 'venda_confirmada' ? diasAtras(1).slice(0, 10) : '', matricula: st === 'venda_confirmada' ? '900123' : '',
+      cpf: i % 3 === 0 || st === 'venda' || st === 'venda_confirmada' ? cpfFicticio(100200300 + i * 1111) : '',
+      venda_data_ctn: st === 'venda_confirmada' ? diasAtras(1).slice(0, 10) : '', matricula: st === 'venda_confirmada' ? '900123' : st === 'venda' ? `9004${p2(i)}` : '',
+      venda_em: st === 'venda' ? diasAtras(0, 9 + (i % 5), 40) : '',
       historico: [
         { em: diasAtras(10 - dias, 15, 20), tipo: 'contato', texto: 'Visita: falou com o cliente' },
         { em: diasAtras(12 - (i % 6), 9, 30), tipo: 'lead_novo', texto: 'Lead anotado na porta' },
@@ -104,18 +107,19 @@ function painel(periodo = 'dia', data) {
   const per = periodoDe(periodo, data);
   const linhas = POR_PERIODO[periodo] || POR_PERIODO.dia;
   const vendedores = VEND.map((v, i) => {
-    const o = { chave: v.chave, nome: v.nome, ativo: v.ativo };
+    const o = { chave: v.chave, nome: v.nome, ativo: v.ativo, e_lider: !!v.e_lider };
     CAMPOS.forEach((c, j) => { o[c] = linhas[i][j]; });
     const f = FIXOS[i];
     Object.assign(o, {
       carteira_ativa: f.carteira_ativa, teto: 30, vence_em_3_dias: f.vence_em_3_dias, sem_contato_5_dias: f.sem_contato_5_dias,
       conflitos: f.conflitos, retornos_hoje: f.retornos_hoje, retornos_atrasados: f.retornos_atrasados,
-      ultimo_sync_em: minAtras(f.min_sync), meta_semana: 10, vendas_semana: f.vendas_semana, faltam_semana: Math.max(0, 10 - f.vendas_semana),
+      ultimo_sync_em: minAtras(f.min_sync), meta_semana: f.meta, vendas_semana: f.vendas_semana, faltam_semana: Math.max(0, f.meta - f.vendas_semana),
     });
+    o.fechou_declarado = o.vendas_lancadas; // nome antigo, mesmo número
     return o;
   });
   const equipe = {};
-  for (const c of [...CAMPOS, 'carteira_ativa', 'teto', 'vence_em_3_dias', 'sem_contato_5_dias', 'conflitos', 'retornos_hoje', 'retornos_atrasados', 'meta_semana', 'vendas_semana', 'faltam_semana']) {
+  for (const c of [...CAMPOS, 'fechou_declarado', 'carteira_ativa', 'teto', 'vence_em_3_dias', 'sem_contato_5_dias', 'conflitos', 'retornos_hoje', 'retornos_atrasados', 'meta_semana', 'vendas_semana', 'faltam_semana']) {
     equipe[c] = vendedores.reduce((s, v) => s + v[c], 0);
   }
   const base = equipe.vendas_confirmadas + equipe.perdidos;
@@ -146,8 +150,9 @@ export async function responderDemo(acao, d = {}) {
     case 'lider_leads': {
       const q = String(d.busca || '').toLowerCase().trim();
       const qd = q.replace(/\D/g, '');
+      const stF = d.status === 'fechou' ? 'venda' : d.status;
       const lista = estado.leads.filter((l) => (!d.vendedor || l.vendedor === d.vendedor)
-        && (!d.status || l.status === d.status)
+        && (!stF || l.status === stF)
         && (!q || l.nome.toLowerCase().includes(q) || l.bairro.toLowerCase().includes(q) || (qd.length >= 3 && l.telefone.includes(qd))));
       return { ok: true, leads: copia(lista), servidor_em: isoLocal() };
     }
@@ -161,9 +166,10 @@ export async function responderDemo(acao, d = {}) {
       Object.assign(a, { status: 'resolvido', resolvido_em: isoLocal(), resolvido_por: 'L90', nota: d.nota || '' });
       return { ok: true };
     }
+    case 'lider_mapa': return mapaDemo(d.data);
     case 'lider_confirmar_venda':
       if (!lead) return erro('lead_nao_existe', 'Lead não encontrado.');
-      if (!['fechou', 'ativo'].includes(lead.status)) return erro('status_invalido', 'Só dá para confirmar lead ativo ou "fechou".');
+      if (!['venda', 'ativo'].includes(lead.status)) return erro('status_invalido', 'Só dá para confirmar lead ativo ou com venda lançada.');
       Object.assign(lead, { status: 'venda_confirmada', venda_data_ctn: d.data_ctn, matricula: d.matricula });
       lead.historico.unshift({ em: isoLocal(), tipo: 'venda_confirmada', texto: `Venda confirmada no CTN (${d.data_ctn}) por L90` });
       return { ok: true };
@@ -185,4 +191,97 @@ export async function responderDemo(acao, d = {}) {
   }
 }
 
-export const sessaoLiderDemo = () => ({ token: 'demo', expira_em: null, lider: { chave: 'L90', nome: 'Líder Demonstração', unidade: "M'Boi Mirim" } });
+export const sessaoLiderDemo = () => ({ token: 'demo', expira_em: null, lider: { chave: 'L90', nome: 'Líder Demonstração', unidade: "M'Boi Mirim", vende: true } });
+
+// ---------- Mapa (lider_mapa, contrato 12.6) ----------
+// Rotas FICTÍCIAS andando em quarteirões (passo de 2 min), com a "hora da demonstração" fixa às 15:40 do dia escolhido.
+// As contas fecham: rota ativa + sem sinal = expediente decorrido (08:00 → 15:40 = 460 min); motivos somam o sem sinal;
+// equipe = soma dos vendedores.
+function aleatorio(semente) { let x = semente; return () => { x = (x * 16807) % 2147483647; return (x - 1) / 2147483646; }; }
+function distM(a, b) {
+  const R = 6371000; const r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r; const dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const ROTAS = [
+  // chave, centro, início (min do dia), último ponto, buracos [ini, fim, motivo], semente, visitas, leads anotados
+  { chave: 'TG81', centro: [-23.7085, -46.7712], ini: 8 * 60 + 4, fim: 15 * 60 + 38, buracos: [[10 * 60 + 12, 11 * 60 + 40, 'gps_desligado']], semente: 11,
+    visitas: [[9 * 60 + 30, 'Maria L.', 'conferida'], [14 * 60 + 50, 'Ana R.', 'conferida']], leads: [[8 * 60 + 52, 'Paulo N.', 0], [13 * 60 + 15, 'Cida V.', 0]] },
+  { chave: 'TG82', centro: [-23.6585, -46.7445], ini: 8 * 60 + 20, fim: 15 * 60 + 22, buracos: [[13 * 60 + 5, 13 * 60 + 35, 'economia_bateria']], semente: 29,
+    visitas: [[11 * 60 + 10, 'Carlos P.', 'sem_passar']], leads: [[10 * 60 + 5, 'Vera N.', 0]] },
+  { chave: 'TG83', centro: [-23.6805, -46.7560], ini: 8 * 60 + 10, fim: 13 * 60 + 20, buracos: [], semente: 47, parou: 'servico_parado',
+    visitas: [[12 * 60, 'Rita S.', 'conferida']], leads: [[9 * 60 + 40, 'Gil R.', 0], [11 * 60 + 25, 'Neusa P.', 620]] },
+];
+const EXP_INI = 8 * 60; const EXP_FIM = 18 * 60 + 30; const AGORA_DEMO = 15 * 60 + 40; const BURACO_MIN = 5;
+
+function mapaDemo(dataStr) {
+  const dia = dataStr || dataTxt(new Date());
+  const [a, m, d] = dia.split('-').map(Number);
+  const quando = (min) => isoLocal(new Date(a, m - 1, d, Math.floor(min / 60), min % 60, 0));
+  const ehHoje = dia === dataTxt(new Date());
+  const agora = ehHoje ? AGORA_DEMO : EXP_FIM;
+  const vendedores = ROTAS.map((cfg) => {
+    const v = VEND.find((x) => x.chave === cfg.chave);
+    const rnd = aleatorio(cfg.semente);
+    // caminhada em quarteirões: anda ~70–110 m a cada 2 min, vira nas esquinas, às vezes para numa casa
+    const pts = []; let lat = cfg.centro[0]; let lng = cfg.centro[1]; let dir = Math.floor(rnd() * 4); let quadra = 0;
+    for (let t = cfg.ini; t <= cfg.fim; t += 2) {
+      // no buraco o vendedor continua andando, só o celular não manda ponto (o tracejado liga as duas pontas)
+      const semSinal = cfg.buracos.some(([i, f]) => t > i && t < f);
+      if (!semSinal) pts.push({ min: t, lat: +lat.toFixed(6), lng: +lng.toFixed(6) });
+      if (!semSinal && rnd() < 0.25) continue; // parado conversando
+      const passo = (70 + rnd() * 40) / 111320;
+      quadra += passo;
+      if (quadra > 0.0022 + rnd() * 0.0015) { quadra = 0; dir = (dir + (rnd() < 0.5 ? 1 : 3)) % 4; }
+      // não se afasta mais de ~1,3 km do centro
+      if (Math.abs(lat - cfg.centro[0]) > 0.011) dir = lat > cfg.centro[0] ? 2 : 0;
+      if (Math.abs(lng - cfg.centro[1]) > 0.011) dir = lng > cfg.centro[1] ? 3 : 1;
+      if (dir === 0) lat += passo; else if (dir === 2) lat -= passo; else if (dir === 1) lng += passo / Math.cos(lat * Math.PI / 180); else lng -= passo / Math.cos(lat * Math.PI / 180);
+    }
+    let km = 0;
+    for (let i = 1; i < pts.length; i++) { const dm = distM(pts[i - 1], pts[i]); if (dm >= 20) km += dm; }
+    km = Math.round(km / 10) / 100;
+    // buracos: começo do expediente sem ponto, os do meio e o final em aberto (> 15 min sem ponto)
+    const buracos = [];
+    if (cfg.ini - EXP_INI > BURACO_MIN) buracos.push({ ini: EXP_INI, fim: cfg.ini, motivo: '', aberto: false });
+    cfg.buracos.forEach(([i, f, mot]) => buracos.push({ ini: i, fim: f, motivo: mot, aberto: false }));
+    if (agora - cfg.fim > 15) buracos.push({ ini: cfg.fim, fim: agora, motivo: cfg.parou || '', aberto: ehHoje });
+    const porMotivo = {};
+    buracos.forEach((b) => { const k = b.motivo || 'sem_motivo'; porMotivo[k] = (porMotivo[k] || 0) + (b.fim - b.ini); });
+    const semSinal = buracos.reduce((s, b) => s + (b.fim - b.ini), 0);
+    const decorrido = agora - EXP_INI;
+    const ponto = (p) => (p ? { em: quando(p.min), lat: p.lat, lng: p.lng, precisao_m: 12 } : null);
+    const ult = pts[pts.length - 1];
+    const perto = (min) => pts.reduce((best, p) => (Math.abs(p.min - min) < Math.abs(best.min - min) ? p : best), pts[0]);
+    const leads = cfg.leads.map(([min, nome, longe], k) => {
+      const p = perto(min); const off = longe ? longe / 111320 : 0.00012;
+      return { lead_id: `demo-mapa-${cfg.chave}-${k}`, nome, em: quando(min), lat: +(p.lat + off).toFixed(6), lng: +(p.lng + 0.0001).toFixed(6), precisao_m: 10, distancia_rota_m: longe || 14, longe_da_rota: !!longe };
+    });
+    const estados = buracos.filter((b) => b.motivo).map((b) => ({ em: quando(b.ini + 1), tipo: b.motivo, detalhe: '' }));
+    return {
+      chave: v.chave, nome: v.nome, ativo: true, unidade: "M'Boi Mirim",
+      ultimo_ponto: ponto(ult), minutos_desde_ultimo_ponto: ehHoje ? agora - ult.min : Math.round((Date.now() - new Date(a, m - 1, d, 0, ult.min).getTime()) / 60000),
+      primeiro_ponto: ponto(pts[0]), pontos_no_dia: pts.length,
+      rota: pts.map((p) => ({ em: quando(p.min), lat: p.lat, lng: p.lng })), rota_tolerancia_m: 15,
+      km, km_pontos_usados: pts.length,
+      minutos_expediente_decorrido: decorrido, minutos_rota_ativa: decorrido - semSinal, minutos_sem_sinal: semSinal,
+      sem_sinal_por_motivo: porMotivo,
+      buracos: buracos.map((b) => ({ inicio: quando(b.ini), fim: quando(b.fim), minutos: b.fim - b.ini, aberto: b.aberto, motivo: b.motivo, detalhe: '', motivo_em: b.motivo ? quando(b.ini + 1) : '' })),
+      estados, hora_mexida: 0, hora_mexida_detalhe: [],
+      leads_anotados: leads, leads_longe_da_rota: leads.filter((l) => l.longe_da_rota).length, checkins: [],
+      visitas: cfg.visitas.map(([min, nome, conf], k) => ({ lead_id: `demo-visita-${cfg.chave}-${k}`, nome, em: quando(min), conferencia: conf })),
+    };
+  });
+  const soma = (c) => vendedores.reduce((s, v) => s + Number(v[c] || 0), 0);
+  const equipe = {
+    vendedores: vendedores.length, km: Math.round(soma('km') * 100) / 100, minutos_expediente_decorrido: soma('minutos_expediente_decorrido'),
+    minutos_rota_ativa: soma('minutos_rota_ativa'), minutos_sem_sinal: soma('minutos_sem_sinal'),
+    leads_anotados: vendedores.reduce((s, v) => s + v.leads_anotados.length, 0), leads_longe_da_rota: soma('leads_longe_da_rota'), checkins: 0,
+  };
+  return {
+    ok: true, data: dia, unidade: "M'Boi Mirim",
+    expediente: { dia_util: util(new Date(a, m - 1, d)), inicio: quando(EXP_INI), fim: quando(EXP_FIM), buraco_min: BURACO_MIN },
+    vendedores, equipe, servidor_em: ehHoje ? quando(AGORA_DEMO) : isoLocal(),
+  };
+}

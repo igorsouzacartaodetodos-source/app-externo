@@ -3,9 +3,9 @@
 import { ic } from './icones.js';
 import { htmlEndereco } from './endereco.js';
 import { cepBonito } from './ruas.js';
-import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, MEIOS, TEMPS } from './estado.js';
+import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, vendasAguardando, ehLider, MEIOS, TEMPS } from './estado.js';
 import { VERSAO, VIDA_UTIL_DIAS, AVISO_VENDEDOR_DIA } from './config.js';
-import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, amanhaDe, quandoCurto, quandoHistorico, telefoneBonito, plural, nomeDia } from './util.js';
+import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, amanhaDe, quandoCurto, quandoHistorico, telefoneBonito, plural, nomeDia, mascararTelefone } from './util.js';
 
 const LETRA = { quente: 'q', morno: 'm', frio: 'f' };
 const COR = { quente: '#E5533D', morno: '#F2A93B', frio: '#4A90C8' };
@@ -31,22 +31,26 @@ export function tagSync() {
 
 function tabbar(aba) {
   const item = (id, icone, txt) => `<a href="#${id}" class="${aba === id ? 'on' : ''}" ${aba === id ? 'aria-current="page"' : ''}>${ic(icone)}${txt}</a>`;
-  return `<nav class="tab" aria-label="Abas">${item('dia', 'calendar-event', 'Meu dia')}${item('carteira', 'address-book', 'Carteira')}<a href="#anotar" class="fab" aria-label="Anotar lead">${ic('plus')}</a>${item('eu', 'user', 'Eu')}</nav>`;
+  // + abre a escolha Anotar lead · Registrar venda (13.4). Líder que vende: a última aba volta ao sistema do líder.
+  const fim = ehLider() ? `<a href="#lider/hoje">${ic('layout-dashboard')}Líder</a>` : item('eu', 'user', 'Eu');
+  return `<nav class="tab" aria-label="Abas">${item('dia', 'calendar-event', 'Meu dia')}${item('carteira', 'address-book', 'Carteira')}<button type="button" class="fab" data-acao="mais" aria-label="Anotar lead ou registrar venda" aria-haspopup="dialog">${ic('plus')}</button>${fim}</nav>`;
 }
 
 function cardVendas({ comFaltam = true } = {}) {
   const mes = Number(E.resumo.vendas_confirmadas_mes) || 0;
   const sem = Number(E.resumo.vendas_confirmadas_semana) || 0;
+  // Líder que vende não tem meta semanal (meta_semana = 0): mostra só as contagens.
+  const semMeta = ehLider();
   const meta = metaSemana();
   const faltam = Math.max(0, meta - sem);
   const pct = Math.min(100, Math.round((sem / meta) * 100));
-  const aguard = Number(E.resumo.fechou_aguardando_ctn) || 0;
+  const aguard = vendasAguardando();
   return `<div class="card" style="background:#0F3D2E;color:#fff;margin-top:14px;padding:16px 18px">
 <div class="row entre" style="align-items:flex-end"><div><div style="font-size:12.5px;color:#B9D3C4">Vendas no mês</div><div style="font-size:40px;font-weight:700;line-height:1.05">${mes}</div></div>
-<div style="text-align:right"><div style="font-size:12.5px;color:#B9D3C4">Esta semana</div><div style="font-size:22px;font-weight:700">${sem} <span style="font-size:14px;font-weight:500;color:#B9D3C4">de ${meta}</span></div></div></div>
-<div class="bar" style="background:rgba(255,255,255,.18);margin-top:12px" role="progressbar" aria-label="Vendas da semana" aria-valuenow="${sem}" aria-valuemax="${meta}"><i style="width:${pct}%;background:#C8F04D"></i></div>
-${comFaltam ? `<div style="font-size:13px;color:#DDEBE2;margin-top:8px">${faltam ? `Faltam <b style="color:#C8F04D">${plural(faltam, 'venda', 'vendas')}</b> na semana` : '<b style="color:#C8F04D">Meta da semana batida</b>'}</div>` : ''}
-${aguard ? `<div style="font-size:12.5px;color:#B9D3C4;margin-top:4px">${plural(aguard, 'fechou e aguarda', 'fecharam e aguardam')} CPF no CTN</div>` : ''}
+<div style="text-align:right"><div style="font-size:12.5px;color:#B9D3C4">Esta semana</div><div style="font-size:22px;font-weight:700">${sem}${semMeta ? '' : ` <span style="font-size:14px;font-weight:500;color:#B9D3C4">de ${meta}</span>`}</div></div></div>
+${semMeta ? '' : `<div class="bar" style="background:rgba(255,255,255,.18);margin-top:12px" role="progressbar" aria-label="Vendas da semana" aria-valuenow="${sem}" aria-valuemax="${meta}"><i style="width:${pct}%;background:#C8F04D"></i></div>`}
+${comFaltam && !semMeta ? `<div style="font-size:13px;color:#DDEBE2;margin-top:8px">${faltam ? `Faltam <b style="color:#C8F04D">${plural(faltam, 'venda', 'vendas')}</b> na semana` : '<b style="color:#C8F04D">Meta da semana batida</b>'}</div>` : ''}
+${aguard ? `<div style="font-size:12.5px;color:#B9D3C4;margin-top:4px">${plural(aguard, 'venda lançada aguarda', 'vendas lançadas aguardam')} o CTN · só contam depois</div>` : ''}
 </div>`;
 }
 
@@ -69,6 +73,7 @@ function marcas(l) {
   if (l._recusado) h += `<span class="tag t-q">${ic('alert-circle')} recusado</span>`;
   else if (l._pend) h += `<span class="tag t-n">${ic('clock')} na fila</span>`;
   if (l.status === 'conflito') h += '<span class="tag t-m">aguardando o líder</span>';
+  if (l._vendaRecusada) h += `<span class="tag t-q">${ic('alert-circle')} venda recusada</span>`;
   return h;
 }
 
@@ -112,7 +117,7 @@ function cardRetorno(l, aberto) {
   if (!aberto) return `<div class="card" style="margin-bottom:10px"><div class="faixa" style="background:${COR[l.temperatura] || '#CBD6C8'}"></div>${topo}</div>`;
   return `<div class="card" style="margin-bottom:10px"><div class="faixa" style="background:${COR[l.temperatura] || '#CBD6C8'}"></div>${topo}
 <div style="padding:9px 16px 13px">${tagTemp(l.temperatura)}<span class="tag t-n">vence em ${plural(Number(l.dias_para_vencer ?? 0), 'dia útil', 'dias úteis')}</span>${marcas(l)}</div>
-<div class="act"><a href="tel:${esc(l.telefone)}" aria-label="Ligar para ${esc(l.nome)}">${ic('phone')} Ligar</a><a href="${zap(l.telefone)}" target="_blank" rel="noopener" aria-label="Abrir WhatsApp de ${esc(l.nome)}">${ic('brand-whatsapp')} WhatsApp</a><button type="button" data-acao="cheguei" data-id="${esc(l.lead_id)}">${ic('current-location')} Cheguei</button></div></div>`;
+<div class="act"><a href="tel:${esc(l.telefone)}" aria-label="Ligar para ${esc(l.nome)}">${ic('phone')} Ligar</a><a href="${zap(l.telefone)}" target="_blank" rel="noopener" aria-label="Abrir WhatsApp de ${esc(l.nome)}">${ic('brand-whatsapp')} WhatsApp</a><button type="button" data-acao="visita" data-id="${esc(l.lead_id)}">${ic('clipboard-check')} Visita</button></div></div>`;
 }
 
 export function telaDia() {
@@ -133,8 +138,9 @@ export function telaDia() {
 
   return `<main class="wrap">
 <div class="row entre"><div><h1>Meu dia</h1><div class="sub">${esc(diaLongo(hoje))}</div></div>${tagSync()}</div>
+<div id="cartao-rota"></div>
 ${cardVendas()}
-<a href="#anotar" class="btn b-lime" style="margin-top:12px">${ic('plus')} Anotar lead</a>
+<div class="row" style="gap:10px;margin-top:12px"><a href="#anotar" class="btn b-dark btn-p flex1">${ic('user-plus')} Anotar lead</a><a href="#venda" class="btn b-lime btn-p flex1">${ic('trophy')} Registrar venda</a></div>
 ${avisos.length ? `<div class="lbl">Avisos</div><div class="card">${avisos.map((a) => {
     const [nome, cor] = iconeAviso[a.tipo] || ['bell', '#0F6B45'];
     const alvo = a.lead_id ? `href="#lead/${encodeURIComponent(a.lead_id)}"` : 'href="#carteira"';
@@ -218,14 +224,19 @@ export const FILTROS = [
 ];
 const venceLogo = (l) => visivelAtivo(l) && Number(l.dias_para_vencer ?? 99) <= AVISO_VENDEDOR_DIA;
 
+// Cartão da carteira: o corpo abre a ficha; o botão rápido "Venda" (13.4) abre o formulário de venda já preenchido.
 function cardCarteira(l, estilo) {
   const href = `href="#lead/${encodeURIComponent(l.lead_id)}"`;
+  const botao = visivelAtivo(l) ? `<button type="button" class="lc-venda" data-acao="venda" data-id="${esc(l.lead_id)}" aria-label="Registrar venda de ${esc(l.nome)}">${ic('trophy')}<span>Venda</span></button>` : '';
+  let corpo;
   if (estilo === 'retorno') {
-    return `<a class="card lead-card" ${href}><div class="row">${avatar(l)}<div class="flex1"><div class="nome">${esc(l.nome)}</div><div class="sub linha1" style="margin:0">${esc(l.bairro)}</div>${marcas(l) ? `<div style="margin-top:6px">${marcas(l)}</div>` : ''}</div><div style="text-align:right"><div style="font-weight:700;white-space:nowrap">${esc(quandoCurto(l.voltar_em))}</div>${tagTemp(l.temperatura).replace('class="tag', 'style="margin:4px 0 0" class="tag')}</div></div></a>`;
+    corpo = `<div class="row">${avatar(l)}<div class="flex1"><div class="nome">${esc(l.nome)}</div><div class="sub linha1" style="margin:0">${esc(l.bairro)}</div>${marcas(l) ? `<div style="margin-top:6px">${marcas(l)}</div>` : ''}</div><div style="text-align:right"><div style="font-weight:700;white-space:nowrap">${esc(quandoCurto(l.voltar_em))}</div>${tagTemp(l.temperatura).replace('class="tag', 'style="margin:4px 0 0" class="tag')}</div></div>`;
+  } else {
+    const sub = l.status === 'venda' ? 'venda lançada · aguardando CTN' : l.status === 'venda_confirmada' ? 'venda confirmada no CTN' : linhaContato(l);
+    corpo = `<div class="row">${avatar(l)}<div class="flex1"><div class="nome">${esc(l.nome)}</div><div class="sub linha1" style="margin:0">${esc([l.bairro, sub].filter(Boolean).join(' · '))}</div></div>${tagTemp(l.temperatura).replace('class="tag', 'style="margin:0" class="tag')}</div>
+${marcas(l) ? `<div style="margin-top:8px">${marcas(l)}</div>` : ''}${visivelAtivo(l) ? barraVida(l) : ''}`;
   }
-  const sub = l.status === 'fechou' ? 'aguardando CPF no CTN' : l.status === 'venda_confirmada' ? 'venda confirmada' : linhaContato(l);
-  return `<a class="card lead-card" ${href}><div class="row">${avatar(l)}<div class="flex1"><div class="nome">${esc(l.nome)}</div><div class="sub linha1" style="margin:0">${esc(l.bairro)} · ${esc(sub)}</div></div>${tagTemp(l.temperatura).replace('class="tag', 'style="margin:0" class="tag')}</div>
-${marcas(l) ? `<div style="margin-top:8px">${marcas(l)}</div>` : ''}${visivelAtivo(l) ? barraVida(l) : ''}</a>`;
+  return `<div class="card lead-card"><a class="lc-corpo" ${href}>${corpo}</a>${botao}</div>`;
 }
 
 export function telaCarteira(filtro = 'todos', busca = '', buscaAberta = false) {
@@ -256,12 +267,12 @@ export function telaCarteira(filtro = 'todos', busca = '', buscaAberta = false) 
     const agora = new Date(); agora.setHours(0, 0, 0, 0);
     const ret = pega(atv.filter((l) => data(l.voltar_em) && data(l.voltar_em) >= agora).sort((a, b) => data(a.voltar_em) - data(b.voltar_em)));
     const resto = pega(atv.slice().sort(porVence));
-    const fech = todos.filter((l) => l.status === 'fechou' || l.status === 'venda_confirmada');
+    const fech = todos.filter((l) => l.status === 'venda' || l.status === 'venda_confirmada');
     if (rec.length) corpo += `<div class="lbl" style="color:#A8301F">Para corrigir</div>${rec.map((l) => cardCarteira(l)).join('')}`;
     if (vence.length) corpo += `<div class="lbl" style="margin-top:6px">Vencem logo</div>${vence.map((l) => cardCarteira(l)).join('')}`;
     if (ret.length) corpo += `<div class="lbl">Retorno marcado</div>${ret.map((l) => cardCarteira(l, 'retorno')).join('')}`;
     if (resto.length) corpo += `<div class="lbl">Demais</div>${resto.map((l) => cardCarteira(l)).join('')}`;
-    if (fech.length) corpo += `<div class="lbl">Fechou · aguardando CTN</div>${fech.map((l) => cardCarteira(l)).join('')}`;
+    if (fech.length) corpo += `<div class="lbl">Venda lançada · aguardando CTN</div>${fech.map((l) => cardCarteira(l)).join('')}`;
     if (!todos.length) corpo = `<div class="card vazio" style="margin-top:14px">Carteira vazia. Toque em <b>+</b> para anotar o primeiro lead.</div>`;
   } else {
     let lista = q ? todos : atv;
@@ -282,6 +293,7 @@ ${rodapeDemo()}
 }
 
 // ---------- 5. Ficha do lead ----------
+// 13.4: Registrar visita e Venda ficam no topo, sem rolar. O "Cheguei" saiu (a rota do APK mostra a chegada).
 export function telaLead(l) {
   if (!l) {
     return `<main class="wrap"><div class="topo-volta"><a href="#carteira" class="ico-btn" aria-label="Voltar" style="margin-left:-12px">${ic('chevron-left')}</a></div><div class="card vazio">Este lead não está mais na sua carteira.</div></main>${tabbar('carteira')}`;
@@ -294,10 +306,13 @@ export function telaLead(l) {
   const ret = data(l.voltar_em);
   const local = [l.endereco, l.bairro, l.cep ? `CEP ${cepBonito(l.cep)}` : ''].filter(Boolean).join(' · ');
   const hist = (l.historico || []).map((h, i) => `<div><div class="ponto" style="${i === 0 ? '' : 'background:#C9D4C6'}"></div><div><div class="t">${esc(h.texto)}</div><div class="sub" style="margin:0;font-size:12.5px">${esc(quandoHistorico(h.em))}${h._fila ? ' · na fila' : ''}</div></div></div>`).join('');
+  const id = esc(l.lead_id);
+  const vendaEm = data(l.venda_em);
 
-  return `<main class="wrap"${aberto ? ' style="padding-bottom:140px"' : ''}>
-<div class="topo-volta"><button type="button" class="ico-btn" data-acao="voltar" aria-label="Voltar" style="margin-left:-12px">${ic('chevron-left')}</button><div style="font-weight:700;font-size:16px">Lead</div><button type="button" class="ico-btn" data-acao="editar" data-id="${esc(l.lead_id)}" aria-label="Corrigir dados do lead" style="margin-right:-12px">${ic('dots')}</button></div>
+  return `<main class="wrap">
+<div class="topo-volta"><button type="button" class="ico-btn" data-acao="voltar" aria-label="Voltar" style="margin-left:-12px">${ic('chevron-left')}</button><div style="font-weight:700;font-size:16px">Lead</div><button type="button" class="ico-btn" data-acao="editar" data-id="${id}" aria-label="Corrigir dados do lead" style="margin-right:-12px">${ic('dots')}</button></div>
 ${l._recusado ? `<div class="banner banner-ruim"><b>Recusado:</b> ${esc(textoRecusa(l._recusado))}.<div class="row" style="margin-top:10px;gap:8px"><button type="button" class="btn btn-p b-dark" data-acao="corrigir" data-seq="${l._seqNovo}">${ic('pencil')} Corrigir</button><button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${l._seqNovo}">${ic('trash')} Descartar</button></div></div>` : ''}
+${l._vendaRecusada ? `<div class="banner banner-ruim"><b>Venda recusada:</b> ${esc(textoRecusa(l._vendaRecusada))}.<div class="row" style="margin-top:10px;gap:8px"><button type="button" class="btn btn-p b-dark" data-acao="corrigir-venda" data-seq="${l._seqVenda}">${ic('pencil')} Corrigir</button><button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${l._seqVenda}">${ic('trash')} Descartar</button></div></div>` : ''}
 ${l.status === 'conflito' ? '<div class="banner banner-alerta">Este telefone também foi anotado por outro vendedor. <b>Aguardando o líder.</b></div>' : ''}
 <div class="card" style="margin-top:12px;padding:18px;text-align:center">
 ${avatar(l, 'style="width:64px;height:64px;border-radius:20px;font-size:22px;margin:0 auto"')}
@@ -305,23 +320,98 @@ ${avatar(l, 'style="width:64px;height:64px;border-radius:20px;font-size:22px;mar
 <div class="sub">${esc(local)}</div>
 <div class="sub" style="margin-top:2px">${esc(telefoneBonito(l.telefone))}${l.cpf_mascarado ? ` · CPF ${esc(l.cpf_mascarado)}` : ''}</div>
 <div style="margin-top:8px">${tagTemp(l.temperatura)}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou contato</span>'}${l._pend ? `<span class="tag t-n">${ic('clock')} ${l._pend} na fila</span>` : ''}</div>
-<div class="row" style="margin-top:14px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(l.telefone)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(l.telefone)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div></div>
-${l.status === 'fechou' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#F3FBD9"><div class="row" style="gap:10px"><span style="font-size:24px;color:#4E6B00">${ic('trophy')}</span><div><b style="font-size:15px">Fechou · aguardando CPF no CTN</b><div class="sub" style="margin:2px 0 0">A venda só conta quando o CPF aparecer no CTN.</div></div></div></div>` : ''}
+${aberto ? `<div class="row" style="margin-top:14px;gap:10px"><button type="button" class="btn b-dark btn-p flex1" data-acao="visita" data-id="${id}">${ic('clipboard-check')} Registrar visita</button><button type="button" class="btn b-lime btn-p flex1" data-acao="venda" data-id="${id}">${ic('trophy')} Venda</button></div>` : ''}
+<div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(l.telefone)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(l.telefone)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div></div>
+${l.status === 'venda' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#F3FBD9"><div class="row" style="gap:10px"><span style="font-size:24px;color:#4E6B00">${ic('trophy')}</span><div><b style="font-size:15px">Venda lançada · aguardando CTN</b><div class="sub" style="margin:2px 0 0">${vendaEm ? `${esc(quandoHistorico(vendaEm))} · ` : ''}${l.matricula ? `matrícula ${esc(l.matricula)} · ` : ''}só conta quando aparecer no CTN.</div></div></div></div>` : ''}
 ${l.status === 'venda_confirmada' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#E4F3E8"><b style="font-size:15px;color:#14532D">${ic('circle-check')} Venda confirmada no CTN</b></div>` : ''}
-${aberto ? `<div class="card" style="margin-top:12px;padding:14px 16px">
+${aberto ? `<div class="card" style="margin-top:12px;padding:12px 16px"><div class="row entre"><div><b style="font-size:14px">Retorno</b><div class="sub" style="margin:2px 0 0">${ret ? `${esc(quandoCurto(l.voltar_em))} · ${esc((MEIOS[l.voltar_tipo] || '').toLowerCase())}` : 'Nenhum marcado'}</div></div><button type="button" class="btn btn-p b-out" style="width:auto" data-acao="agendar" data-id="${id}">${ic('calendar')} ${ret ? 'Mudar' : 'Marcar'}</button></div></div>
+<div class="card" style="margin-top:10px;padding:14px 16px">
 <div class="row entre"><b style="font-size:14px">Vida útil</b><span style="font-size:13px;color:#5E6F65">dia ${diaN} de ${VIDA_UTIL_DIAS} úteis</span></div>
 <div class="bar" style="margin-top:9px"><i style="width:${Math.max(4, diaN * 10)}%;background:${c.barra}"></i></div>
 <div class="sub" style="margin-top:7px;font-size:12.5px">Cada contato válido renova.${vence ? ` Vence ${mesmoDia(vence, new Date()) ? 'hoje' : `${nomeDia(vence)}, ${vence.getDate()}`}.` : ''}</div></div>
-<div class="card" style="margin-top:10px;padding:12px 16px"><div class="row entre"><div><b style="font-size:14px">Retorno</b><div class="sub" style="margin:2px 0 0">${ret ? `${esc(quandoCurto(l.voltar_em))} · ${esc((MEIOS[l.voltar_tipo] || '').toLowerCase())}` : 'Nenhum marcado'}</div></div><button type="button" class="btn btn-p b-out" style="width:auto" data-acao="agendar" data-id="${esc(l.lead_id)}">${ic('calendar')} ${ret ? 'Mudar' : 'Marcar'}</button></div></div>
 <div class="lbl">Temperatura</div>
-<div class="seg" role="group" aria-label="Trocar temperatura">${['quente', 'morno', 'frio'].map((k) => `<button type="button" class="s${letra(k)}" data-acao="trocar-temp" data-id="${esc(l.lead_id)}" data-temp="${k}" aria-pressed="${l.temperatura === k}">${k === 'quente' ? ic('flame') : ''} ${TEMPS[k]}</button>`).join('')}</div>` : ''}
+<div class="seg" role="group" aria-label="Trocar temperatura">${['quente', 'morno', 'frio'].map((k) => `<button type="button" class="s${letra(k)}" data-acao="trocar-temp" data-id="${id}" data-temp="${k}" aria-pressed="${l.temperatura === k}">${k === 'quente' ? ic('flame') : ''} ${TEMPS[k]}</button>`).join('')}</div>` : ''}
 <div class="lbl">Histórico</div>
 <div class="tl">${hist || '<div class="sub">Sem histórico ainda.</div>'}</div>
-${aberto ? `<div class="lbl">Como terminou a visita?</div>
-<div class="chips"><button type="button" class="chip" data-acao="fechou" data-id="${esc(l.lead_id)}">Fechou</button><button type="button" class="chip" data-acao="agendar" data-id="${esc(l.lead_id)}">Volto outro dia</button><button type="button" class="chip" data-acao="perdido" data-id="${esc(l.lead_id)}">Perdido</button><button type="button" class="chip" data-acao="nao-achei" data-id="${esc(l.lead_id)}">Não achei</button></div>` : ''}
 ${rodapeDemo()}
+</main>${tabbar('carteira')}`;
+}
+
+// ---------- 5b. Registrar venda (13.4) ----------
+const ORDEM_TEMP = { quente: 0, morno: 1, frio: 2 };
+export function listaVendaCarteira(busca = '') {
+  const q = busca.trim().toLowerCase();
+  const qDig = q.replace(/\D/g, '');
+  const lista = ativos()
+    .filter((l) => !q || (l.nome || '').toLowerCase().includes(q) || (l.bairro || '').toLowerCase().includes(q) || (qDig.length >= 3 && (l.telefone || '').includes(qDig)))
+    .sort((a, b) => (ORDEM_TEMP[a.temperatura] ?? 3) - (ORDEM_TEMP[b.temperatura] ?? 3) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  if (!lista.length) return `<div class="card vazio">${q ? 'Ninguém com esse nome, telefone ou bairro.' : 'Sua carteira está vazia.'}</div>`;
+  return lista.map((l) => `<a class="card linha-cli" href="#venda/${encodeURIComponent(l.lead_id)}">${avatar(l)}<div class="flex1"><div class="nome">${esc(l.nome)}</div><div class="sub linha1" style="margin:0">${esc([l.bairro, telefoneBonito(l.telefone)].filter(Boolean).join(' · '))}</div></div>${ic('chevron-right')}</a>`).join('');
+}
+
+export function telaVendaEscolha(busca = '') {
+  return `<main class="wrap sem-tab">
+<div class="row entre"><div class="row" style="gap:6px"><button type="button" class="ico-btn" data-acao="fechar-venda" aria-label="Fechar" style="margin-left:-12px">${ic('x')}</button><h1 style="font-size:23px">Registrar venda</h1></div>${tagSync()}</div>
+<div class="sub">De quem é a venda?</div>
+<button type="button" class="opcao-grande" data-acao="venda-nova" style="margin-top:14px"><span class="og-ic og-lime">${ic('user-plus')}</span><span class="flex1"><b>Cliente novo</b><span>Não está na sua carteira</span></span>${ic('chevron-right')}</button>
+<div class="lbl" style="margin-top:18px">Da minha carteira</div>
+<div class="inp busca" style="margin-top:0"><label class="sr" for="v-busca">Buscar na carteira</label>${ic('search')}<input id="v-busca" type="search" placeholder="Nome, telefone ou bairro" value="${esc(busca)}" autocomplete="off"></div>
+<div id="lista-venda" style="margin-top:10px">${listaVendaCarteira(busca)}</div>
+${rodapeDemo()}
+</main>`;
+}
+
+export function telaVenda(f) {
+  const fila = pendentes().length;
+  const corrigindo = !!f.corrigirSeq;
+  const campo = (id, rot, val, extra = '', classe = '') => `<label class="lbl" for="${id}" style="display:block">${rot}</label><div class="inp ${classe}" id="caixa-${id}"><input id="${id}" value="${esc(val ?? '')}" ${extra}></div>`;
+  const cli = f.daCarteira
+    ? `<div class="card linha-cli" style="margin-top:12px">${avatar({ nome: f.nomeCarteira || f.nome, temperatura: f.temperatura })}<div class="flex1"><div class="nome">${esc(f.nomeCarteira || f.nome)}</div><div class="sub" style="margin:0">Da sua carteira</div></div>${corrigindo ? '' : '<a href="#venda" class="link-mini" style="margin:0">trocar</a>'}</div>`
+    : `<div class="sub" style="margin-top:2px">${ic('user-plus')} Cliente novo</div>`;
+  return `<main class="wrap sem-tab">
+<div class="row entre"><div class="row" style="gap:6px"><button type="button" class="ico-btn" data-acao="fechar-venda" aria-label="Fechar sem salvar" style="margin-left:-12px">${ic('x')}</button><h1 style="font-size:23px">${corrigindo ? 'Corrigir venda' : 'Registrar venda'}</h1></div>
+<span id="tag-fila">${fila ? `<span class="tag t-m tag-topo">${ic('clock')} ${fila} na fila</span>` : (!navigator.onLine ? `<span class="tag t-n tag-topo">${ic('wifi-off')} sem sinal</span>` : '')}</span></div>
+${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusada: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve de novo.</div>` : ''}
+${cli}
+<form id="form-venda" novalidate autocomplete="off">
+<div class="row" style="gap:10px;align-items:flex-end"><div class="flex1">${campo('v-dia', 'Dia', f.dataVenda, `type="date" max="${esc(f.hoje)}"`)}</div><div class="flex1">${campo('v-hora', 'Hora', f.horaVenda, 'type="time" step="60"')}</div></div>
+${htmlEndereco('v', f)}
+${campo('v-nome', 'Nome do cliente', f.nome, 'type="text" autocapitalize="words" placeholder="Nome completo"')}
+${campo('v-tel', 'Telefone', f.telefoneMascara, 'type="tel" inputmode="numeric" placeholder="(11) 9____-____" aria-describedby="v-tel-ajuda"')}
+<div id="v-tel-ajuda" class="ajuda" role="status"></div>
+${campo('v-email', 'E-mail (opcional)', f.email, 'type="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="nome@email.com"')}
+<div class="row" style="gap:10px;align-items:flex-end"><div class="flex1">${campo('v-cpf', 'CPF', f.cpf, `type="text" inputmode="numeric" placeholder="${f.cpfMascaradoAtual ? esc(f.cpfMascaradoAtual) : '000.000.000-00'}" aria-describedby="v-cpf-ajuda"`)}</div><div style="width:42%">${campo('v-mat', 'Matrícula', f.matricula, 'type="text" inputmode="numeric" placeholder="Só números" maxlength="20"')}</div></div>
+<div id="v-cpf-ajuda" class="ajuda">${f.cpfMascaradoAtual ? `CPF já anotado (${esc(f.cpfMascaradoAtual)}): só preencha se for outro.` : 'Precisa do CPF ou da matrícula (um dos dois) para achar no CTN.'}</div>
+<label class="lbl" for="v-obs" style="display:block">Observação (opcional)</label><div class="inp"><textarea id="v-obs" rows="2" placeholder="Ex.: pagou no Pix, 2 dependentes">${esc(f.obs || '')}</textarea></div>
+<div class="banner banner-ok" style="font-size:13px">A venda só conta quando aparecer no CTN. Até lá fica <b>venda lançada · aguardando CTN</b>.</div>
+<div id="erro-venda" role="alert"></div>
+${rodapeDemo()}
+</form>
 </main>
-${aberto ? `<div class="tab acoes"><button type="button" class="btn b-dark" data-acao="cheguei" data-id="${esc(l.lead_id)}">${ic('current-location')} Cheguei</button><button type="button" class="btn b-lime" data-acao="registrar" data-id="${esc(l.lead_id)}">${ic('circle-check')} Registrar</button></div>` : tabbar('carteira')}`;
+<div class="fixo-baixo"><button class="btn b-lime" type="submit" form="form-venda">${ic('trophy')} ${corrigindo ? 'Salvar correção' : 'Lançar venda'}</button></div>`;
+}
+
+// ---------- Cartão da rota (só dentro do APK; nativo.js) ----------
+export function cartaoRota(st) {
+  if (!st || !st.disponivel) return '';
+  const p = (cond, icone, texto, acao, botao) => (cond ? '' : `<div class="rota-item"><span class="ri-ic">${ic(icone)}</span><span class="flex1">${texto}</span>${acao ? `<button type="button" class="btn btn-p b-dark" data-acao="${acao}">${botao}</button>` : ''}</div>`);
+  const problemas = [
+    p(st.permissaoLocalizacao === 'sempre' && st.localizacaoPrecisa !== false, 'map-pin', 'Localização: escolha <b>Permitir o tempo todo</b> e <b>local exato</b>', 'rota-permissoes', 'Corrigir'),
+    p(st.gpsLigado !== false, 'gps', 'O GPS do celular está desligado', 'rota-config', 'Abrir'),
+    p(st.otimizacaoBateriaIgnorada !== false, 'battery-2', 'Bateria: libere o app para não parar a rota', 'rota-bateria', 'Liberar'),
+    p(st.economiaBateria !== true, 'battery-2', 'Economia de bateria ligada: desligue no expediente', 'rota-config', 'Abrir'),
+    p(st.notificacoes !== false, 'bell', 'Notificações do app desligadas', 'rota-permissoes', 'Corrigir'),
+  ].filter(Boolean);
+  const ultimo = st.ultimoPonto && data(st.ultimoPonto.em);
+  let titulo; let cor;
+  if (!st.ativo) { titulo = 'Rota desligada'; cor = 't-q'; }
+  else if (st.dentroExpediente === false) { titulo = `Fora do expediente · liga ${esc(st.proximoInicio ? quandoCurto(st.proximoInicio) : `às ${st.inicio || '08:00'}`)}`; cor = 't-n'; }
+  else if (problemas.length) { titulo = 'Rota com problema'; cor = 't-m'; }
+  else { titulo = 'Rota ligada'; cor = 't-g'; }
+  const fila = Number(st.pendentes || 0) + Number(st.estadosPendentes || 0);
+  const linha = [ultimo ? `último ponto ${hora(ultimo)}` : 'sem ponto ainda', fila ? `${fila} na fila` : 'nada na fila', st.temRede === false ? 'sem internet (guarda e manda depois)' : ''].filter(Boolean).join(' · ');
+  return `<div class="card rota-card" style="margin-top:12px"><div class="row entre" style="padding:12px 16px 4px"><span class="tag ${cor}" style="margin:0;padding:5px 10px;font-size:12.5px">${ic('route')} ${titulo}</span>${st.ativo ? `<button type="button" class="link-mini" data-acao="rota-enviar" style="margin:0">Enviar agora</button>` : `<button type="button" class="btn btn-p b-lime" style="width:auto;min-height:40px" data-acao="rota-ligar">Ligar</button>`}</div>
+<div class="sub" style="padding:0 16px 10px;font-size:12.5px">${esc(linha)}${st.ultimoErro ? ` · ${esc(st.ultimoErro)}` : ''}</div>${problemas.join('')}</div>`;
 }
 
 // ---------- 6. Eu ----------
@@ -334,7 +424,8 @@ export function telaEu(permissaoLembrete) {
   const situacao = E.demo ? 'Demonstração (não envia)' : E.sincronizando ? 'Enviando…' : navigator.onLine ? 'Com sinal' : 'Sem sinal';
   const lemb = { granted: 'Ligados', denied: 'Bloqueados', default: 'Ligar', indisponivel: 'Não há' }[permissaoLembrete] || '';
   return `<main class="wrap">
-<div class="row entre"><div><h1>Eu</h1><div class="sub">Só você vê estes números</div></div><div class="av" style="width:52px;height:52px;border-radius:18px;background:#0F3D2E;color:#C8F04D;font-size:18px" aria-hidden="true">${esc(iniciais(v.nome || v.chave))}</div></div>
+<div class="row entre"><div><h1>${ehLider() ? 'Minha carteira' : 'Eu'}</h1><div class="sub">Só você vê estes números</div></div><div class="av" style="width:52px;height:52px;border-radius:18px;background:#0F3D2E;color:#C8F04D;font-size:18px" aria-hidden="true">${esc(iniciais(v.nome || v.chave))}</div></div>
+<div id="cartao-rota"></div>
 ${cardVendas({ comFaltam: true })}
 <div class="card" style="margin-top:10px;padding:13px 16px"><div class="row entre"><b style="font-size:14px">Carteira ativa</b><span style="font-size:13px;color:#5E6F65">${atv} de ${t}</span></div><div class="bar" style="margin-top:8px"><i style="width:${Math.min(100, Math.round((atv / t) * 100))}%;${atv > t ? 'background:#E5533D' : ''}"></i></div></div>
 
@@ -348,7 +439,7 @@ ${r.length ? `<div>${ic('alert-circle')}<span class="flex1" style="font-weight:6
 ${E.ultimoErro && !E.demo ? `<div class="banner banner-alerta">${esc(E.ultimoErro)}</div>` : ''}
 <button type="button" class="btn b-dark" style="margin-top:10px" data-acao="enviar" ${E.sincronizando ? 'disabled' : ''}>${ic('send')} Enviar agora</button>
 
-${r.length ? `<div class="lbl" style="color:#A8301F">Precisam de você</div>${r.map((ev) => `<div class="card" style="padding:12px 16px;margin-bottom:8px"><div style="font-weight:700">${esc(ev.tipo === 'lead_novo' ? `Lead novo: ${ev.nome || ''}` : rotuloEvento(ev))}</div><div class="sub" style="margin:2px 0 8px">${esc(textoRecusa(ev._motivo))}</div><div class="row" style="gap:8px">${ev.tipo === 'lead_novo' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ''}<button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${ev.seq}">${ic('trash')} Descartar</button></div></div>`).join('')}` : ''}
+${r.length ? `<div class="lbl" style="color:#A8301F">Precisam de você</div>${r.map((ev) => `<div class="card" style="padding:12px 16px;margin-bottom:8px"><div style="font-weight:700">${esc(ev.tipo === 'lead_novo' ? `Lead novo: ${ev.nome || ''}` : rotuloEvento(ev))}</div><div class="sub" style="margin:2px 0 8px">${esc(textoRecusa(ev._motivo))}</div><div class="row" style="gap:8px">${ev.tipo === 'lead_novo' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ev.tipo === 'venda' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir-venda" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ''}<button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${ev.seq}">${ic('trash')} Descartar</button></div></div>`).join('')}` : ''}
 
 <div class="lbl">Minha conta</div>
 <div class="card lista-conta">
@@ -356,7 +447,7 @@ ${r.length ? `<div class="lbl" style="color:#A8301F">Precisam de você</div>${r.
 <div>${ic('map-pin')}<span class="flex1" style="font-weight:600">Unidade</span><span class="val">${esc(v.unidade || '')}</span></div>
 <button type="button" data-acao="lembretes">${ic('bell')}<span class="flex1" style="font-weight:600">Lembretes</span><span class="val">${esc(lemb)}</span></button>
 <div>${ic('device-mobile')}<span class="flex1" style="font-weight:600">Versão do app</span><span class="val">${esc(VERSAO)}</span></div>
-<button type="button" data-acao="sair">${ic('logout', 'ic-ruim')}<span class="flex1" style="font-weight:600;color:#A8301F">Sair</span></button>
+${ehLider() ? `<a href="#lider/hoje">${ic('layout-dashboard')}<span class="flex1" style="font-weight:600">Voltar ao sistema do líder</span></a>` : `<button type="button" data-acao="sair">${ic('logout', 'ic-ruim')}<span class="flex1" style="font-weight:600;color:#A8301F">Sair</span></button>`}
 </div>
 ${rodapeDemo()}
 </main>${tabbar('eu')}`;
@@ -364,7 +455,7 @@ ${rodapeDemo()}
 
 function rotuloEvento(ev) {
   const l = carteira().find((x) => x.lead_id === ev.lead_id);
-  const nome = l ? l.nome : 'lead';
-  const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção' }[ev.tipo] || ev.tipo;
+  const nome = l ? l.nome : (ev.nome || 'lead');
+  const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção', venda: 'Venda' }[ev.tipo] || ev.tipo;
   return `${t} · ${nome}`;
 }
