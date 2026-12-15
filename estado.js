@@ -23,6 +23,7 @@ export const E = {
   sincronizando: false,
   precisaSenha: false,   // token_expirado: pede a senha de novo SEM apagar a fila
   bairros: [],           // últimos bairros usados (mais recente primeiro)
+  subs: [],              // siglas das subprefeituras das últimas ruas escolhidas (prioridade na busca de rua)
   canal: 'Externo (rua)',
   ultimaChave: '',
 };
@@ -64,6 +65,7 @@ export async function iniciar({ demo = false, dadosDemo = null } = {}) {
   E.avisosLocais = (await E.db.get('avisos_locais')) || [];
   E.ultimoSync = (await E.db.get('ultimo_sync')) || null;
   E.bairros = (await E.db.get('bairros')) || [];
+  E.subs = (await E.db.get('subs')) || [];
   E.canal = (await E.db.get('canal')) || 'Externo (rua)';
   E.ultimaChave = (await E.db.get('ultima_chave')) || '';
   E.precisaSenha = !!(await E.db.get('precisa_senha'));
@@ -178,6 +180,12 @@ export async function lembrarBairro(b) {
   await E.db.set('bairros', E.bairros);
 }
 
+export async function lembrarSub(s) {
+  if (!s) return;
+  E.subs = [s, ...E.subs.filter((x) => x !== s)].slice(0, 5);
+  await E.db.set('subs', E.subs);
+}
+
 export async function lembrarCanal(c) { E.canal = c; await E.db.set('canal', c); }
 
 /** Descartar um item recusado. Se for um lead novo, leva junto os eventos dele. */
@@ -191,11 +199,12 @@ export async function descartar(seq) {
 }
 
 /** Corrigir um lead novo recusado: o mesmo item ganha novo evento_id e volta para a fila (mantém a ordem). */
-export async function corrigirLeadNovo(seq, campos) {
+export async function corrigirLeadNovo(seq, campos, remover = []) {
   const ev = E.fila.find((e) => e.seq === seq);
   if (!ev) return;
   const novo = { ...ev, ...campos, evento_id: uuid(), _status: undefined, _motivo: undefined };
   delete novo._status; delete novo._motivo;
+  remover.forEach((k) => { if (!(k in campos)) delete novo[k]; }); // ex.: trocou a rua da lista por 'usar o que digitei'
   await E.db.filaPut(novo);
   // Eventos do mesmo lead recusados porque o lead não existia voltam para a fila.
   for (const e of E.fila) {
@@ -252,7 +261,7 @@ export async function entrar(chave, senha) {
 export async function sair() {
   if (E.fila.length) return false;
   await E.db.limparConta(['aparelho_id', 'ultima_chave', 'sessao_lider']); // sessão do líder é separada
-  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [] });
+  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [] });
   mudou();
   return true;
 }

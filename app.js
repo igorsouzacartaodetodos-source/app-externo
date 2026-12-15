@@ -3,10 +3,11 @@
 import { ic } from './icones.js';
 import {
   E, iniciar, aoMudar, carteira, lead, ativos, pendentes, registrar, sincronizar, entrar, sair, mensagemLogin,
-  checarTelefone, lembrarBairro, lembrarCanal, descartar, corrigirLeadNovo, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
+  checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
 } from './estado.js';
 import { telaEntrar, telaDia, telaAnotar, telaCarteira, telaLead, telaEu, blocoQuando, proximosDias } from './telas.js';
 import { iniciarLider, desenharLider } from './lider.js';
+import { htmlEndereco, ligarEndereco, camposEndereco, estadoDoLead } from './endereco.js';
 import { SYNC_INTERVALO_MS, GPS_TIMEOUT_MS, LEMBRETE_ANTES_MIN } from './config.js';
 import {
   esc, uuid, isoLocal, data, normalizarTelefone, telefoneValido, mascararTelefone, soDigitos, cpfValido,
@@ -282,11 +283,12 @@ function folhaNaoAchei(l) {
 }
 
 function folhaEditar(l) {
+  const stEnd = estadoDoLead(l);
+  const antes = JSON.stringify(camposEndereco('e', estadoDoLead(l), { canal: l.canal }).campos || null);
   const campo = (id, rot, val, extra = '') => `<label class="lbl" for="${id}" style="display:block">${rot}</label><div class="inp"><input id="${id}" value="${esc(val ?? '')}" ${extra}></div>`;
   abrirFolha('folha-editar', `<h2>Corrigir dados</h2><div class="sub">Só o que mudou é enviado.</div>
 ${campo('e-nome', 'Nome', l.nome, 'autocapitalize="words"')}
-${campo('e-bairro', 'Bairro', l.bairro, 'autocapitalize="words"')}
-${campo('e-end', 'Endereço', l.endereco)}
+${htmlEndereco('e', stEnd)}
 ${campo('e-cpf', `CPF${l.cpf_mascarado ? ` (atual ${esc(l.cpf_mascarado)})` : ''}`, '', 'inputmode="numeric" placeholder="000.000.000-00"')}
 ${campo('e-dep', 'Dependentes', l.dependentes, 'type="number" inputmode="numeric" min="0" max="20"')}
 <label class="lbl" for="e-nec" style="display:block">Necessidade</label><div class="inp"><textarea id="e-nec" rows="2">${esc(l.necessidade || '')}</textarea></div>
@@ -294,19 +296,27 @@ ${campo('e-dep', 'Dependentes', l.dependentes, 'type="number" inputmode="numeric
 <button type="button" class="btn b-lime" style="margin-top:14px" data-acao="f-salvar">${ic('check')} Salvar correção</button>`, (f) => {
     const cpf = f.querySelector('#e-cpf');
     cpf.addEventListener('input', () => { cpf.value = mascararCpfDigitando(cpf.value); });
+    ligarEndereco(f, 'e', stEnd, { gps: () => (gpsForm && gpsForm !== 'buscando' ? gpsForm : null) });
     f.addEventListener('click', async (e) => {
       if (!e.target.closest('[data-acao="f-salvar"]')) return;
       const v = (id) => f.querySelector(id).value.trim();
       const campos = {};
       if (v('#e-nome') && v('#e-nome') !== (l.nome || '')) campos.nome = v('#e-nome');
-      if (v('#e-bairro') && v('#e-bairro') !== (l.bairro || '')) campos.bairro = v('#e-bairro');
-      if (v('#e-end') !== (l.endereco || '')) campos.endereco = v('#e-end');
+      // Endereço: só vai se mudou; vai o bloco inteiro (endereco, bairro, cep, numero e a casa).
+      // Na correção o GPS do aparelho não vira a casa (o vendedor pode estar longe dela).
+      const end = camposEndereco('e', stEnd, { canal: l.canal });
+      if (end.erro) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(end.erro)}</div>`; const el = f.querySelector(end.foco); el && el.focus(); return; }
+      if (JSON.stringify(end.campos) !== antes) {
+        Object.assign(campos, end.campos);
+        if (campos.lat === undefined) { campos.lat = ''; campos.lng = ''; } // endereço novo sem posição: apaga a casa antiga (o Cheguei grava depois)
+      }
       const c = soDigitos(v('#e-cpf'));
       if (c) { if (!cpfValido(c)) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">CPF com dígito errado.</div>'; return; } campos.cpf = c; }
       if (v('#e-dep') !== String(l.dependentes ?? '')) campos.dependentes = v('#e-dep') === '' ? '' : Number(v('#e-dep'));
       if (v('#e-nec') !== (l.necessidade || '')) campos.necessidade = v('#e-nec');
       if (!Object.keys(campos).length) return fecharFolha();
       fecharFolha();
+      if (end.sub) await lembrarSub(end.sub);
       await registrar('editar', { lead_id: l.lead_id, campos });
       toast('Correção salva');
     });
@@ -348,7 +358,7 @@ async function cheguei(id) {
 
 // ---------- Anotar lead ----------
 function formNovo() {
-  return { temperatura: '', dia: '', hora: 10, minuto: 0, tipo: 'visita', autorizou: false, canal: E.canal, opcionaisAbertos: false };
+  return { temperatura: '', dia: '', hora: 10, minuto: 0, tipo: 'visita', autorizou: false, canal: E.canal, opcionaisAbertos: false, cpfAberto: false, ruaTexto: '', rua: null, livre: false, bairro: '', numero: '' };
 }
 
 function prepararAnotar() {
@@ -361,10 +371,10 @@ function prepararAnotar() {
 
   // GPS em segundo plano (8 s); sem GPS o lead é salvo assim mesmo.
   const mostrarGPS = () => {
-    if (DEMO) gpsEl.innerHTML = `${ic('map-pin')} GPS na rua`;
-    else if (gpsForm === 'buscando') gpsEl.innerHTML = `<span style="color:#5E6F65">${ic('map-pin')} buscando GPS</span>`;
-    else if (gpsForm) gpsEl.innerHTML = `${ic('map-pin')} GPS ok`;
-    else gpsEl.innerHTML = `<span style="color:#8A9A90">${ic('map-pin-off')} sem GPS</span>`;
+    if (DEMO) gpsEl.innerHTML = `<span style="color:#0F6B45">${ic('current-location')} GPS ok</span>`;
+    else if (gpsForm === 'buscando') gpsEl.innerHTML = `${ic('current-location')} buscando GPS…`;
+    else if (gpsForm) gpsEl.innerHTML = `<span style="color:#0F6B45">${ic('current-location')} GPS ok</span>`;
+    else gpsEl.innerHTML = `${ic('map-pin-off')} sem GPS (o lead salva assim mesmo)`;
   };
   if (!gpsForm && !DEMO) {
     gpsForm = 'buscando';
@@ -408,9 +418,8 @@ function prepararAnotar() {
   if (tel.value) validarTel(false);
 
   const nome = raiz.querySelector('#f-nome');
-  const bairro = raiz.querySelector('#f-bairro');
   nome.addEventListener('input', () => { st.nome = nome.value; });
-  bairro.addEventListener('input', () => { st.bairro = bairro.value; });
+  ligarEndereco(raiz, 'f', st, { gps: () => (gpsForm && gpsForm !== 'buscando' ? gpsForm : null) });
   const cpf = raiz.querySelector('#f-cpf');
   cpf.addEventListener('input', () => {
     cpf.value = mascararCpfDigitando(cpf.value); st.cpf = cpf.value;
@@ -418,8 +427,8 @@ function prepararAnotar() {
     const aj = raiz.querySelector('#cpf-ajuda');
     if (c.length === 11 && !cpfValido(c)) { aj.className = 'ajuda ruim'; aj.textContent = 'CPF com dígito errado.'; } else { aj.className = 'ajuda'; aj.textContent = ''; }
   });
-  ['#f-end', '#f-dep', '#f-nec'].forEach((id) => raiz.querySelector(id).addEventListener('input', (e) => {
-    st[{ '#f-end': 'endereco', '#f-dep': 'dependentes', '#f-nec': 'necessidade' }[id]] = e.target.value;
+  ['#f-dep', '#f-nec'].forEach((id) => raiz.querySelector(id).addEventListener('input', (e) => {
+    st[{ '#f-dep': 'dependentes', '#f-nec': 'necessidade' }[id]] = e.target.value;
   }));
   raiz.querySelector('#vq-h').addEventListener('change', (e) => { st.hora = Number(e.target.value); });
   raiz.querySelector('#vq-m').addEventListener('change', (e) => { st.minuto = Number(e.target.value); });
@@ -441,38 +450,38 @@ async function salvarLead() {
   if (!telefoneValido(tel)) return erro('Telefone inválido: precisa de DDD + 9 + 8 números.', '#f-tel');
   const nome = raiz.querySelector('#f-nome').value.trim();
   if (!nome) return erro('Falta o nome.', '#f-nome');
-  const bairro = raiz.querySelector('#f-bairro').value.trim();
-  if (!bairro) return erro('Falta o bairro.', '#f-bairro');
+  const gps = gpsForm && gpsForm !== 'buscando' ? gpsForm : null;
+  const end = camposEndereco('f', st, { canal: st.canal || 'Externo (rua)', gps });
+  if (end.erro) return erro(end.erro, end.foco);
   if (!st.temperatura) return erro('Escolha Quente, Morno ou Frio.');
   const campos = {
-    lead_id: '', telefone: tel, nome, bairro, temperatura: st.temperatura,
+    lead_id: '', telefone: tel, nome, temperatura: st.temperatura,
     autorizou_contato: !!st.autorizou, canal: st.canal || 'Externo (rua)',
   };
+  // Endereço da casa (11.2): endereco "Rua X, 123", bairro, cep, numero, lat/lng da casa e local_origem.
+  for (const [k, v] of Object.entries(end.campos)) if (v !== '' && v != null) campos[k] = v;
   if (st.dia) {
     const q = lerQuando(raiz.querySelector('#form-lead'), 'vq', st);
     if (q.erro) return erro(q.erro);
     Object.assign(campos, q);
   }
-  const endereco = raiz.querySelector('#f-end').value.trim();
-  if (endereco) campos.endereco = endereco;
   const cpf = soDigitos(raiz.querySelector('#f-cpf').value);
   if (cpf) { if (!cpfValido(cpf)) return erro('CPF com dígito errado. Corrija ou apague.', '#f-cpf'); campos.cpf = cpf; }
   const dep = raiz.querySelector('#f-dep').value;
   if (dep !== '') campos.dependentes = Number(dep);
   const nec = raiz.querySelector('#f-nec').value.trim();
   if (nec) campos.necessidade = nec;
-  const gps = gpsForm && gpsForm !== 'buscando' ? gpsForm : null;
-  if (gps) { campos.lat = gps.lat; campos.lng = gps.lng; }
 
   if (st.corrigirSeq) {
     const ev = E.fila.find((x) => x.seq === st.corrigirSeq);
     campos.lead_id = ev ? ev.lead_id : uuid();
-    await corrigirLeadNovo(st.corrigirSeq, campos);
+    await corrigirLeadNovo(st.corrigirSeq, campos, ['endereco', 'cep', 'numero', 'lat', 'lng', 'local_origem', 'cpf', 'dependentes', 'necessidade', 'voltar_em', 'voltar_tipo']);
   } else {
     campos.lead_id = uuid();
     await registrar('lead_novo', campos, { gps });
   }
-  await lembrarBairro(bairro);
+  await lembrarBairro(campos.bairro);
+  if (end.sub) await lembrarSub(end.sub);
   await lembrarCanal(campos.canal);
   if (campos.voltar_em) pedirPermissaoLembrete();
   form = null; gpsForm = null;
@@ -485,14 +494,16 @@ function abrirCorrecao(seq) {
   if (!ev) return;
   const d = data(ev.voltar_em);
   form = {
-    corrigirSeq: seq, motivoRecusa: ev._motivo, telefoneMascara: mascararTelefone(ev.telefone), nome: ev.nome, bairro: ev.bairro,
+    ...estadoDoLead(ev),
+    corrigirSeq: seq, motivoRecusa: ev._motivo, telefoneMascara: mascararTelefone(ev.telefone), nome: ev.nome,
     temperatura: ev.temperatura, autorizou: ev.autorizou_contato, canal: ev.canal, tipo: ev.voltar_tipo || 'visita',
     dia: d && d > new Date() ? 'outro' : '', dataOutro: d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '',
     hora: d ? d.getHours() : 10, minuto: d ? d.getMinutes() - (d.getMinutes() % 15) : 0,
-    endereco: ev.endereco, cpf: ev.cpf ? mascararCpfDigitando(ev.cpf) : '', dependentes: ev.dependentes, necessidade: ev.necessidade,
-    opcionaisAbertos: !!(ev.endereco || ev.cpf || ev.dependentes || ev.necessidade),
+    cpf: ev.cpf ? mascararCpfDigitando(ev.cpf) : '', cpfAberto: !!ev.cpf, dependentes: ev.dependentes, necessidade: ev.necessidade,
+    opcionaisAbertos: !!(ev.dependentes || ev.necessidade),
   };
-  gpsForm = ev.lat != null ? { lat: ev.lat, lng: ev.lng } : null;
+  // GPS do aparelho na anotação original (envelope), não a casa.
+  gpsForm = ev.gps || (ev.local_origem === 'gps' && ev.lat != null ? { lat: ev.lat, lng: ev.lng } : null);
   if (location.hash === '#anotar') desenhar(true); else location.hash = '#anotar';
 }
 
@@ -501,7 +512,13 @@ const acoes = {
   temp(b) { form.temperatura = b.dataset.temp; marcar(b.parentElement, b); },
   autorizou(b) { form.autorizou = !form.autorizou; b.setAttribute('aria-checked', String(form.autorizou)); },
   canal(b) { form.canal = b.dataset.canal; marcar(b.parentElement, b); },
-  bairro(b) { const i = tela.querySelector('#f-bairro'); i.value = b.dataset.bairro; form.bairro = i.value; },
+  'abre-cpf'(b) {
+    form.cpfAberto = !form.cpfAberto;
+    tela.querySelector('#bloco-cpf').hidden = !form.cpfAberto;
+    b.setAttribute('aria-expanded', String(form.cpfAberto));
+    b.firstElementChild.outerHTML = ic(form.cpfAberto ? 'chevron-up' : 'plus');
+    if (form.cpfAberto) tela.querySelector('#f-cpf').focus();
+  },
   opcionais(b) {
     form.opcionaisAbertos = !form.opcionaisAbertos;
     tela.querySelector('#opcionais').hidden = !form.opcionaisAbertos;

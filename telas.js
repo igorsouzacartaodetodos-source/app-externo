@@ -1,6 +1,8 @@
 // Telas (HTML em texto). Visual igual aos modelos a1 (Meu dia), a2 (Anotar), a3 (Carteira), a4 (Ficha) e a7 (Eu).
 // Os cliques são tratados no app.js pelos atributos data-acao.
 import { ic } from './icones.js';
+import { htmlEndereco } from './endereco.js';
+import { cepBonito } from './ruas.js';
 import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, MEIOS, TEMPS } from './estado.js';
 import { VERSAO, VIDA_UTIL_DIAS, AVISO_VENDEDOR_DIA } from './config.js';
 import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, amanhaDe, quandoCurto, quandoHistorico, telefoneBonito, plural, nomeDia } from './util.js';
@@ -177,15 +179,16 @@ export function telaAnotar(f) {
 <div class="row entre"><div class="row" style="gap:6px"><a href="#dia" class="ico-btn" aria-label="Fechar sem salvar" style="margin-left:-12px">${ic('x')}</a><h1 style="font-size:23px">${corrigindo ? 'Corrigir lead' : 'Anotar lead'}</h1></div>
 <span id="tag-fila">${fila ? `<span class="tag t-m tag-topo">${ic('clock')} ${fila} na fila</span>` : (!navigator.onLine ? `<span class="tag t-n tag-topo">${ic('wifi-off')} sem sinal</span>` : '')}</span></div>
 ${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusado: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve de novo.</div>` : ''}
+<div class="linha-gps" id="gps-status" role="status"></div>
 <form id="form-lead" novalidate autocomplete="off">
 <label class="lbl" for="f-tel" style="display:block">Telefone</label>
 <div class="inp grande" id="caixa-tel"><input id="f-tel" type="tel" inputmode="numeric" placeholder="(11) 9____-____" value="${esc(f.telefoneMascara || '')}" aria-describedby="tel-ajuda"><span id="tel-ico"></span></div>
 <div id="tel-ajuda" class="ajuda" role="status"></div>
 <label class="lbl" for="f-nome" style="display:block">Nome</label>
 <div class="inp" id="caixa-nome"><input id="f-nome" type="text" autocapitalize="words" autocomplete="off" placeholder="Nome do cliente" value="${esc(f.nome || '')}"></div>
-<label class="lbl" for="f-bairro" style="display:block">Bairro</label>
-<div class="inp" id="caixa-bairro"><input id="f-bairro" type="text" autocapitalize="words" placeholder="Digite ou escolha" value="${esc(f.bairro || '')}"><span id="gps-status" style="font-size:13px;font-weight:700;color:#0F6B45;white-space:nowrap"></span></div>
-${E.bairros.length ? `<div class="chips rola" style="margin-top:8px" role="group" aria-label="Bairros usados por último">${E.bairros.map((b) => `<button type="button" class="chip" data-acao="bairro" data-bairro="${esc(b)}">${esc(b)}</button>`).join('')}</div>` : ''}
+<button type="button" class="mini-abre" data-acao="abre-cpf" aria-expanded="${!!f.cpfAberto}" aria-controls="bloco-cpf">${ic(f.cpfAberto ? 'chevron-up' : 'plus')} CPF</button>
+<div id="bloco-cpf" ${f.cpfAberto ? '' : 'hidden'}><div class="inp" id="caixa-cpf" style="margin-top:6px"><label class="sr" for="f-cpf">CPF</label><input id="f-cpf" type="text" inputmode="numeric" placeholder="000.000.000-00" value="${esc(f.cpf || '')}" aria-describedby="cpf-ajuda"></div><div id="cpf-ajuda" class="ajuda"></div></div>
+${htmlEndereco('f', f)}
 <div class="lbl">Temperatura</div>
 <div class="seg" role="group" aria-label="Temperatura" id="grupo-temp">${temp('quente', 'sq', 'flame')}${temp('morno', 'sm')}${temp('frio', 'sf')}</div>
 <div class="lbl">Voltar quando</div>
@@ -193,10 +196,8 @@ ${blocoQuando('vq', { dia: f.dia, hora: f.hora, minuto: f.minuto, tipo: f.tipo, 
 <button type="button" class="linha-chave" role="switch" aria-checked="${!!f.autorizou}" aria-label="Autorizou contato por WhatsApp e ligação" data-acao="autorizou"><span style="font-size:14px;line-height:1.3">Autorizou contato por WhatsApp e ligação</span><span class="chave" aria-hidden="true"></span></button>
 <div class="lbl">Onde</div>
 <div class="seg" role="group" aria-label="Canal">${['Externo (rua)', 'Externo (ponto fixo)'].map((c) => `<button type="button" data-acao="canal" data-canal="${esc(c)}" aria-pressed="${f.canal === c}">${ic(c.includes('rua') ? 'walk' : 'building-store')} ${c.includes('rua') ? 'Rua' : 'Ponto fixo'}</button>`).join('')}</div>
-<button type="button" class="inp" data-acao="opcionais" aria-expanded="${!!opc}" aria-controls="opcionais" style="margin-top:12px;width:100%;color:#5E6F65;font-size:14px;font-weight:600"><span>${ic('plus')} Endereço, CPF, dependentes, necessidade</span>${ic(opc ? 'chevron-up' : 'chevron-down')}</button>
+<button type="button" class="inp" data-acao="opcionais" aria-expanded="${!!opc}" aria-controls="opcionais" style="margin-top:12px;width:100%;color:#5E6F65;font-size:14px;font-weight:600"><span>${ic('plus')} Dependentes e necessidade</span>${ic(opc ? 'chevron-up' : 'chevron-down')}</button>
 <div id="opcionais" ${opc ? '' : 'hidden'}>
-<label class="lbl" for="f-end" style="display:block">Endereço</label><div class="inp"><input id="f-end" type="text" placeholder="Rua e número" value="${esc(f.endereco || '')}"></div>
-<label class="lbl" for="f-cpf" style="display:block">CPF</label><div class="inp" id="caixa-cpf"><input id="f-cpf" type="text" inputmode="numeric" placeholder="000.000.000-00" value="${esc(f.cpf || '')}" aria-describedby="cpf-ajuda"></div><div id="cpf-ajuda" class="ajuda"></div>
 <label class="lbl" for="f-dep" style="display:block">Dependentes</label><div class="inp"><input id="f-dep" type="number" inputmode="numeric" min="0" max="20" placeholder="Quantos" value="${esc(f.dependentes ?? '')}"></div>
 <label class="lbl" for="f-nec" style="display:block">Necessidade</label><div class="inp"><textarea id="f-nec" rows="2" placeholder="Ex.: dentista para os filhos">${esc(f.necessidade || '')}</textarea></div>
 </div>
@@ -291,7 +292,7 @@ export function telaLead(l) {
   const c = corVence(dias);
   const vence = data(l.vence_em);
   const ret = data(l.voltar_em);
-  const local = [l.endereco, l.bairro].filter(Boolean).join(' · ');
+  const local = [l.endereco, l.bairro, l.cep ? `CEP ${cepBonito(l.cep)}` : ''].filter(Boolean).join(' · ');
   const hist = (l.historico || []).map((h, i) => `<div><div class="ponto" style="${i === 0 ? '' : 'background:#C9D4C6'}"></div><div><div class="t">${esc(h.texto)}</div><div class="sub" style="margin:0;font-size:12.5px">${esc(quandoHistorico(h.em))}${h._fila ? ' · na fila' : ''}</div></div></div>`).join('');
 
   return `<main class="wrap"${aberto ? ' style="padding-bottom:140px"' : ''}>

@@ -124,3 +124,22 @@ button[aria-checked="true"] .chave::after{left:25px}
 /* Entrar */
 .logo{width:72px;height:72px;border-radius:22px;background:var(--verde);color:var(--limao);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:28px;letter-spacing:-1px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* v0.3: endereço com busca de rua */
+.linha-gps{display:flex;align-items:center;gap:5px;font-size:12.5px;color:#8A9A90;margin:2px 0 0;min-height:20px}
+.linha-gps .ic{font-size:15px}
+.sug{background:#fff;border-radius:16px;margin-top:6px;box-shadow:0 6px 22px rgba(15,61,46,.14);overflow:hidden}
+.sug-item{display:block;width:100%;text-align:left;padding:10px 16px;min-height:52px;border:0;border-bottom:1px solid #F1F4EE;background:none;font:inherit;color:inherit;cursor:pointer}
+.sug-item:last-child{border-bottom:0}
+.sug-item b{display:block;font-size:15.5px;font-weight:600;line-height:1.25}
+.sug-item span{display:block;font-size:12.5px;color:#5E6F65;margin-top:2px}
+.sug-item[aria-selected="true"],.sug-item:active{background:#EEF6E0}
+.sug-item.livre b{color:#0F6B45;display:flex;align-items:center;gap:6px}
+.sug-msg{padding:12px 16px;font-size:13.5px;color:#5E6F65}
+.escolhida{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13.5px;margin-top:7px;color:#1D6B3C;font-weight:600}
+.escolhida span{display:flex;align-items:center;gap:5px}
+.escolhida button,.link-mini{border:0;background:none;font:inherit;font-size:13px;color:#5E6F65;font-weight:600;text-decoration:underline;min-height:36px;padding:0 4px;cursor:pointer}
+.link-mini{padding:0;margin-top:2px}
+.inp.curto{max-width:140px}
+.mini-abre{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px;font-weight:600;color:#5E6F65;min-height:34px;margin-top:8px;padding:0 12px;border:0;border-radius:12px;background:#fff;box-shadow:0 1px 6px rgba(15,61,46,.06);cursor:pointer}
+.mini-abre .ic{font-size:15px}
