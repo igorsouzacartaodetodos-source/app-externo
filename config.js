@@ -8,7 +8,7 @@
 export const API_URL = 'https://script.google.com/macros/s/AKfycbzZ8D5aewwbZzvU9u9p2ihAar6mCfXy51rX-68z4Cz7DLh4XJXGslPI5xQtFHHlsCdu/exec';
 
 // Versão mostrada na tela Eu. Mudar junto com o nome do cache no sw.js.
-export const VERSAO = '0.2.0';
+export const VERSAO = '0.2.1';
 
 // Valores padrão do contrato (seção 6, CONFIG). O servidor manda os reais no resumo do sync.
 export const TETO_ATIVOS = 30;

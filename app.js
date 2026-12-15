@@ -319,13 +319,13 @@ function abrirFolhaSenha() {
   abrirFolha('folha-senha', `<h2>Digite a senha de novo</h2>
 <div class="sub">Sua sessão venceu. Nada do que você anotou foi perdido${pendentes().length ? ` (${pendentes().length} na fila)` : ''}.</div>
 <form id="form-senha" novalidate><label class="lbl" for="s-senha" style="display:block">Senha de ${esc(v.chave || '')}</label>
-<div class="inp grande"><input id="s-senha" type="password" inputmode="numeric" autocomplete="current-password" minlength="4"></div>
+<div class="inp grande"><input id="s-senha" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" minlength="4"></div>
 <div id="f-erro" role="alert"></div>
 <button type="submit" class="btn b-lime" style="margin-top:14px">${ic('key')} Entrar</button></form>`, (f) => {
     f.querySelector('#form-senha').addEventListener('submit', async (e) => {
       e.preventDefault();
       const senha = f.querySelector('#s-senha').value;
-      if (senha.length < 4) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">A senha tem 4 dígitos ou mais.</div>'; return; }
+      if (senha.length < 4) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">A senha tem 4 letras ou números, ou mais.</div>'; return; }
       const r = await entrar(v.chave, senha);
       if (!r.ok) { f.querySelector('#f-erro').innerHTML = `<div class="banner banner-ruim">${esc(mensagemLogin(r))}</div>`; return; }
       fecharFolha();
@@ -583,7 +583,7 @@ document.addEventListener('submit', async (e) => {
   const caixa = document.getElementById('erro-entrar');
   const mostrar = (m) => { caixa.innerHTML = `<div class="banner banner-ruim">${esc(m)}</div>`; };
   if (!chave) return mostrar('Digite sua chave (ex.: TG11).');
-  if (senha.length < 4) return mostrar('A senha tem 4 dígitos ou mais.');
+  if (senha.length < 4) return mostrar('A senha tem 4 letras ou números, ou mais.');
   const botao = e.target.querySelector('button[type=submit]');
   botao.disabled = true;
   const r = await entrar(chave, senha);

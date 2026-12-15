@@ -126,7 +126,7 @@ function telaEntrarLider() {
 <label class="lbl" for="l-chave" style="display:block">Sua chave de líder</label>
 <div class="inp"><input id="l-chave" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Ex.: L01" required></div>
 <label class="lbl" for="l-senha" style="display:block">Senha</label>
-<div class="inp"><input id="l-senha" type="password" autocomplete="current-password" placeholder="Senha" required></div>
+<div class="inp"><input id="l-senha" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" placeholder="Senha" required></div>
 <div id="l-erro-entrar" role="alert">${L.erroEntrar ? `<div class="banner banner-ruim">${esc(L.erroEntrar)}</div>` : ''}</div>
 <button class="btn b-lime" type="submit" style="margin-top:16px">${ic('key')} Entrar</button>
 <a href="#entrar" class="sub" style="display:block;text-align:center;margin-top:16px;min-height:44px;line-height:44px">Sou vendedor</a>
@@ -328,7 +328,7 @@ function telaVendedores() {
 ${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td><td class="esq">${esc(v.chave)}</td><td class="esq">${v.ativo === false || v.ativo === 'false' ? '<span class="tag t-n">inativo</span>' : '<span class="tag t-g">ativo</span>'}</td><td>${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)}</td><td>${esc(quandoL(v.ultimo_sync_em))}</td>
 <td><div class="row" style="justify-content:flex-end"><button type="button" class="btn b-out" data-l="definir-senha" data-id="${esc(v.chave)}">${ic('key')} Definir senha</button><button type="button" class="btn b-out" data-l="liberar-aparelho" data-id="${esc(v.chave)}">${ic('device-mobile')} Liberar aparelho</button></div></td></tr>`).join('')}
 </tbody></table></div><div class="note">${ativos} ativos de ${vs.length} · carteira ${esc(soma(vs, 'carteira_ativa'))}</div></div>
-<div class="grid g2b" style="margin-top:14px"><div class="card"><div class="lbl">Definir senha</div><div style="font-size:13.5px;line-height:1.5">4 dígitos ou mais. Passe a senha ao vendedor pessoalmente ou por ligação; não mande por grupo.</div></div>
+<div class="grid g2b" style="margin-top:14px"><div class="card"><div class="lbl">Definir senha</div><div style="font-size:13.5px;line-height:1.5">4 letras ou números, ou mais. Passe a senha ao vendedor pessoalmente ou por ligação; não mande por grupo.</div></div>
 <div class="card"><div class="lbl">Liberar aparelho</div><div style="font-size:13.5px;line-height:1.5">Use quando o vendedor trocar de celular. O próximo celular em que ele entrar fica vinculado; o antigo deixa de entrar.</div></div></div>`;
 }
 
@@ -565,13 +565,13 @@ const ACOES = {
     const chave = b.dataset.id;
     janela({
       titulo: `Senha de ${nomeVend(chave)}`,
-      html: `<label class="lbl" for="lm-s1" style="display:block">Nova senha (4 dígitos ou mais)</label><div class="campo"><input id="lm-s1" type="password" inputmode="numeric" autocomplete="new-password"></div>
-<label class="lbl" for="lm-s2" style="display:block;margin-top:10px">Repita a senha</label><div class="campo"><input id="lm-s2" type="password" inputmode="numeric" autocomplete="new-password"></div>`,
+      html: `<label class="lbl" for="lm-s1" style="display:block">Nova senha (4 letras ou números, ou mais)</label><div class="campo"><input id="lm-s1" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="new-password"></div>
+<label class="lbl" for="lm-s2" style="display:block;margin-top:10px">Repita a senha</label><div class="campo"><input id="lm-s2" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="new-password"></div>`,
       botao: 'Salvar senha',
       semConfirmacao: true,
       validar: (r) => {
         const s1 = r.querySelector('#lm-s1').value; const s2 = r.querySelector('#lm-s2').value;
-        if (s1.length < 4) return { erro: 'A senha precisa de 4 dígitos ou mais.' };
+        if (s1.length < 4) return { erro: 'A senha precisa de 4 letras ou números, ou mais.' };
         if (s1 !== s2) return { erro: 'As duas senhas não são iguais.' };
         return { dados: { vendedor: chave, senha: s1 } };
       },

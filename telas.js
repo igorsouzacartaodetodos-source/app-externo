@@ -90,7 +90,7 @@ export function telaEntrar(erro = '') {
 <label class="lbl" for="f-chave" style="display:block">Sua chave</label>
 <div class="inp grande"><input id="f-chave" name="chave" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Ex.: TG11" value="${esc(E.ultimaChave)}" required></div>
 <label class="lbl" for="f-senha" style="display:block">Senha</label>
-<div class="inp grande"><input id="f-senha" name="senha" type="password" inputmode="numeric" autocomplete="current-password" placeholder="4 dígitos ou mais" minlength="4" required></div>
+<div class="inp grande"><input id="f-senha" name="senha" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="4 letras ou números, ou mais" minlength="4" required></div>
 <div id="erro-entrar" role="alert">${erro ? `<div class="banner banner-ruim">${esc(erro)}</div>` : ''}</div>
 <button class="btn b-lime" type="submit" style="margin-top:18px">${ic('key')} Entrar</button>
 </form>
