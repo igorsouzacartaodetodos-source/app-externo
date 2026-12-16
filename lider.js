@@ -101,6 +101,8 @@ export async function iniciarLider({ db, demo }) {
   });
   // A carteira do líder pode entrar de novo (sessão vencida) pela tela do vendedor: pega o token novo.
   window.addEventListener('cdt-sessao-lider', (e) => { if (e.detail && e.detail.token) { L.sessao = e.detail; } });
+  // O Sair do vendedor apaga também a sessão de líder deste aparelho.
+  window.addEventListener('cdt-sair', () => { if (!L.demo) { L.sessao = null; limparMapa(); } });
   if (demo) {
     L.sessao = (await import('./lider-demo.js')).sessaoLiderDemo();
     // Só na demonstração: ?sel=<lead_id> abre a ficha (para conferir a tela).
@@ -268,7 +270,7 @@ function telaLeads() {
   const lista = st.lista;
   const contagem = {};
   lista.forEach((l) => { const s = normSt(l.status); contagem[s] = (contagem[s] || 0) + 1; });
-  const partes = Object.entries(contagem).map(([k, n]) => `${n} ${(STATUS[k] || [k])[0]}`);
+  const partes = Object.entries(contagem).map(([k, n]) => `${n} ${esc((STATUS[k] || [k])[0])}`); // status vem do servidor: escapar
   const tabela = `<div class="card">${filtros}<div class="rola"><table><thead><tr><th>Nome · bairro</th><th class="esq">Vendedor</th><th class="esq">Temperatura</th><th class="esq">Status</th><th>Vence em</th></tr></thead><tbody>
 ${lista.map((l) => `<tr class="clica ${st.sel === l.lead_id ? 'sel' : ''}" data-l="abrir-lead" data-id="${esc(l.lead_id)}" tabindex="0" aria-label="Abrir ${esc(l.nome)}"><td><b>${esc(l.nome)}</b><div class="sub" style="font-size:12px">${esc(l.bairro || '')}</div></td><td class="esq">${esc(nomeVend(l.vendedor, l.vendedor_nome))}</td><td class="esq">${tagTemp(l.temperatura)}</td><td class="esq">${tagStatus(l.status, true)}</td><td>${['ativo', 'conflito'].includes(l.status) ? `${fmt(l.dias_para_vencer)} ${num(l.dias_para_vencer) === 1 ? 'dia' : 'dias'}` : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="vazio">Nenhum lead com esse filtro.</td></tr>'}
 </tbody></table></div>
@@ -396,6 +398,7 @@ const CARGAS = {
   },
   async leads() {
     const st = L.leads;
+    const pedido = (st.pedido = (st.pedido || 0) + 1); // M5: só a resposta do último filtro vale
     await carregar(st, async () => {
       await garantirVendedores();
       const dados = { limite: 200 };
@@ -403,6 +406,7 @@ const CARGAS = {
       if (st.vendedor) dados.vendedor = st.vendedor;
       if (st.status) dados.status = st.status;
       const r = await api('lider_leads', dados);
+      if (pedido !== st.pedido) return { ok: true, velha: true };
       if (r.ok) { st.lista = r.leads || []; st.total = r.total != null ? Number(r.total) : st.lista.length; }
       return r;
     });
@@ -485,9 +489,12 @@ function janela({ titulo, html, botao, validar, executar, sucesso, perigo = fals
   const raiz = fundo.firstElementChild;
   let etapa = 1; let dados = null;
   const erro = (m) => { raiz.querySelector('#lm-erro').innerHTML = m ? `<div class="banner" style="background:#FDE3DF;color:#7E2214;margin:12px 0 0">${esc(m)}</div>` : ''; };
+  let trocouEm = 0; let enviando = false;
   fundo.addEventListener('click', async (e) => {
     if (e.target === fundo) return fecharJanela();
     const b = e.target.closest('[data-lm]'); if (!b) return;
+    // Toque duplo: o 2º toque não pode confirmar sozinho a pergunta "Confirma?" nem enviar duas vezes.
+    if (b.dataset.lm !== 'cancelar' && (enviando || Date.now() - trocouEm < 400)) return;
     if (b.dataset.lm === 'cancelar') return fecharJanela();
     if (etapa === 1) {
       const v = validar ? validar(raiz) : { dados: {} };
@@ -497,12 +504,13 @@ function janela({ titulo, html, botao, validar, executar, sucesso, perigo = fals
         etapa = 2;
         raiz.querySelector('#lm-corpo').innerHTML = `<div class="banner" style="background:#FFF0D2;color:#5A3D00;margin:8px 0 0">${v.resumo}</div>`;
         b.textContent = 'Sim, confirmar';
+        trocouEm = Date.now();
         return;
       }
     }
-    b.disabled = true;
+    b.disabled = true; enviando = true;
     const r = await executar(dados);
-    b.disabled = false;
+    b.disabled = false; enviando = false;
     if (!r.ok) return erro(textoErro(r));
     fecharJanela();
     toast(typeof sucesso === 'function' ? sucesso(r) : sucesso);
@@ -644,7 +652,15 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-l]');
   if (!b || !b.closest('.lid')) return;
   const fn = ACOES[b.dataset.l];
-  if (fn) { if (b.tagName === 'BUTTON' || b.tagName === 'TR') e.preventDefault(); fn(b, e); }
+  if (!fn) return;
+  if (b.tagName === 'BUTTON' || b.tagName === 'TR') e.preventDefault();
+  // Trava de toque duplo: a mesma ação no mesmo botão não roda de novo enquanto a primeira não terminar.
+  if (b.dataset.lOcupado) return;
+  const r = fn(b, e);
+  if (r && typeof r.then === 'function') {
+    b.dataset.lOcupado = '1';
+    r.finally(() => { delete b.dataset.lOcupado; });
+  }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
@@ -680,7 +696,10 @@ document.addEventListener('submit', async (e) => {
     if (!r.ok) return mostrar(textoErro(r));
     L.sessao = { token: r.token, expira_em: r.expira_em, lider: { chave, ...(r.lider || {}), vende: !!(r.lider && r.lider.vende) } };
     L.erroEntrar = '';
-    if (!L.demo) await L.db.set('sessao_lider', L.sessao);
+    // I13: celular com conta ou fila de VENDEDOR = líder entrou para ajudar: a sessão não fica guardada no aparelho
+    // (some ao fechar o app). No celular do próprio líder continua guardada.
+    const celularDeVendedor = (EV.sessao && !ehLider()) || (EV.fila.length && !ehLider());
+    if (!L.demo && !celularDeVendedor) await L.db.set('sessao_lider', L.sessao);
     location.hash = '#lider/hoje';
   }
 });

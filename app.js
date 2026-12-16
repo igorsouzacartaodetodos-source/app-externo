@@ -6,6 +6,7 @@ import { ic } from './icones.js';
 import {
   E, iniciar, aoMudar, carteira, lead, ativos, pendentes, registrar, sincronizar, entrar, sair, mensagemLogin,
   checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, ehLider, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
+  pedirArmazenamentoPersistente, definirPlataforma, quandoMudarRota, idFinal,
 } from './estado.js';
 import {
   telaEntrar, telaDia, telaAnotar, telaCarteira, telaLead, telaEu, blocoQuando, proximosDias,
@@ -44,6 +45,14 @@ function lerRota() {
 }
 
 function irPara(hash) {
+  // Folha aberta ocupa uma entrada do histórico (voltar do Android fecha a folha): quem navega a partir dela
+  // troca essa entrada pela tela nova, para o "voltar" seguinte não cair numa entrada vazia.
+  if (folhaNoHistorico || voltarPendente) {
+    clearTimeout(voltarPendente); voltarPendente = null;
+    folhaNoHistorico = false; folhas.innerHTML = '';
+    if (location.hash === hash) { history.back(); desenhar(true); } else location.replace(hash);
+    return;
+  }
   if (location.hash === hash) desenhar(true); else location.hash = hash;
 }
 
@@ -71,7 +80,13 @@ function desenhar(trocouTela = false) {
   switch (rota.nome) {
     case 'entrar': tela.innerHTML = telaEntrar(erroEntrar); break;
     case 'carteira': tela.innerHTML = telaCarteira(carteiraUI.filtro, carteiraUI.busca, carteiraUI.buscaAberta); break;
-    case 'anotar': tela.innerHTML = telaAnotar(form || (form = formNovo())); prepararAnotar(); break;
+    case 'anotar': {
+      let veioDoRascunho = false;
+      if (!form && rascunhos.anotar) { form = { ...formNovo(), ...rascunhos.anotar.form }; veioDoRascunho = true; }
+      tela.innerHTML = telaAnotar(form || (form = formNovo())); prepararAnotar();
+      if (veioDoRascunho) avisoRascunho('anotar');
+      break;
+    }
     case 'lead': tela.innerHTML = telaLead(lead(rota.id)); break;
     case 'eu': tela.innerHTML = telaEu(permissaoLembrete()); break;
     case 'venda': {
@@ -81,8 +96,12 @@ function desenhar(trocouTela = false) {
         if (rota.id !== 'nova' && !(l && (l.status === 'ativo' || l.status === 'conflito')) && !(vendaForm && vendaForm.corrigirSeq)) {
           rota = { nome: 'venda', id: null }; tela.innerHTML = telaVendaEscolha(vendaBusca); break;
         }
+        let veioDoRascunho = false;
+        const rv = rascunhos.venda && rascunhos.venda.form;
+        if (!vendaForm && rv && !rv.corrigirSeq && (rv.leadId === rota.id || (rota.id === 'nova' && !rv.daCarteira))) { vendaForm = { ...formVenda(l), ...rv, gpsPedido: false }; veioDoRascunho = true; }
         if (!vendaForm || (vendaForm.leadId !== rota.id && !(rota.id === 'nova' && !vendaForm.daCarteira))) vendaForm = formVenda(l);
         tela.innerHTML = telaVenda(vendaForm); prepararVenda();
+        if (veioDoRascunho) avisoRascunho('venda');
       } else tela.innerHTML = telaVendaEscolha(vendaBusca);
       break;
     }
@@ -101,7 +120,21 @@ function desenhar(trocouTela = false) {
     window.scrollTo(0, rolagem);
     if (foco) { const el = document.getElementById(foco); if (el) { el.focus(); if (sel != null && el.setSelectionRange) try { el.setSelectionRange(sel, sel); } catch (_) { /* tipo sem seleção */ } } }
   }
-  if (E.precisaSenha && E.sessao && !document.getElementById('folha-senha')) abrirFolhaSenha();
+  // I8: sessão vencida. Sem sinal não adianta pedir a senha: o app segue anotando na fila e pede quando houver rede.
+  if (E.precisaSenha && E.sessao && !E.demo && navigator.onLine && !senhaAdiada && !folhas.children.length) abrirFolhaSenha();
+  pintarAvisoSenha();
+  if (rota.nome === 'dia') pintarRascunhos();
+  if (trocouTela) tentarAtualizarVersao();
+}
+
+// Faixa fixa no topo quando a sessão venceu (a fila continua funcionando).
+let senhaAdiada = false;
+function pintarAvisoSenha() {
+  let el = document.getElementById('aviso-senha');
+  const mostrar = E.precisaSenha && E.sessao && !E.demo && rota.nome !== 'lider' && rota.nome !== 'entrar';
+  if (!mostrar) { el && el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'aviso-senha'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.innerHTML = `${ic('key')}<span class="flex1">${navigator.onLine ? 'Sessão venceu: digite a senha para enviar a fila.' : 'Sessão venceu. Pode anotar: fica guardado e vai quando tiver sinal.'}</span>${navigator.onLine ? '<button type="button" data-acao="digitar-senha">Senha</button>' : ''}`;
 }
 
 function atualizarTagFila() {
@@ -112,6 +145,8 @@ function atualizarTagFila() {
 }
 
 window.addEventListener('hashchange', (e) => {
+  clearTimeout(voltarPendente); voltarPendente = null;
+  folhaNoHistorico = false;
   const novo = lerRota();
   if (novo.nome !== 'anotar' && novo.nome !== 'venda') { form = null; gpsForm = null; }
   if (novo.nome !== 'venda') { vendaForm = null; vendaBusca = ''; vendaOrigem = ''; }
@@ -119,8 +154,20 @@ window.addEventListener('hashchange', (e) => {
     const antes = String(e.oldURL || '').split('#')[1] || 'dia';
     vendaOrigem = antes.startsWith('venda') ? '#dia' : `#${antes}`;
   }
-  fecharFolha();
+  fecharFolha(true);
   desenhar(true);
+});
+
+// Voltar do Android (gesto ou botão) com folha aberta: fecha a folha e fica na mesma tela.
+window.addEventListener('popstate', () => {
+  if (folhaNoHistorico) { folhaNoHistorico = false; folhas.innerHTML = ''; tentarAtualizarVersao(); }
+});
+
+// I2/M15: o servidor juntou o lead anotado com um lead que já existia: a ficha aberta passa para o lead final.
+window.addEventListener('cdt-lead-trocado', (e) => {
+  const trocas = e.detail || {};
+  if (vendaForm && trocas[vendaForm.leadId]) vendaForm.leadId = trocas[vendaForm.leadId];
+  if ((rota.nome === 'lead' || rota.nome === 'venda') && rota.id && trocas[rota.id]) location.replace(`#${rota.nome}/${encodeURIComponent(trocas[rota.id])}`);
 });
 
 // ---------- toast ----------
@@ -152,18 +199,32 @@ function pegarGPS(timeout = GPS_TIMEOUT_MS) {
 }
 
 // ---------- folhas (bottom sheet) ----------
+let folhaNoHistorico = false; // a folha aberta tem uma entrada própria no histórico
+let voltarPendente = null;
 function abrirFolha(id, html, aoAbrir) {
-  fecharFolha();
+  folhas.innerHTML = ''; // troca de folha: reaproveita a entrada do histórico
+  clearTimeout(voltarPendente); voltarPendente = null;
+  if (!folhaNoHistorico) { history.pushState({ folha: id }, ''); folhaNoHistorico = true; }
   const fundo = document.createElement('div');
   fundo.className = 'fundo-folha';
   fundo.innerHTML = `<div class="folha" role="dialog" aria-modal="true" id="${id}"><div class="puxador" aria-hidden="true"></div>${html}</div>`;
-  fundo.addEventListener('click', (e) => { if (e.target === fundo && id !== 'folha-senha') fecharFolha(); });
+  fundo.addEventListener('click', (e) => { if (e.target === fundo) { if (id === 'folha-senha') senhaAdiada = true; fecharFolha(); } });
   folhas.appendChild(fundo);
   aoAbrir && aoAbrir(fundo.firstElementChild);
   const primeiro = fundo.querySelector('input,textarea,button');
   primeiro && primeiro.focus({ preventScroll: true });
 }
-function fecharFolha() { folhas.innerHTML = ''; }
+/** manterHistorico = a entrada da folha já saiu (voltar do Android ou troca de tela). */
+function fecharFolha(manterHistorico = false) {
+  folhas.innerHTML = '';
+  if (!manterHistorico && folhaNoHistorico) {
+    folhaNoHistorico = false;
+    // Adia um instante: se logo em seguida houver irPara(), ele troca a entrada em vez de voltar.
+    clearTimeout(voltarPendente);
+    voltarPendente = setTimeout(() => { voltarPendente = null; history.back(); }, 0);
+  }
+  setTimeout(tentarAtualizarVersao, 50);
+}
 
 const segBool = (acao, sim = 'Sim', nao = 'Não') => `<div class="seg" role="group">${[[true, sim], [false, nao]].map(([v, t]) => `<button type="button" data-acao="${acao}" data-v="${v}" aria-pressed="false">${t}</button>`).join('')}</div>`;
 function marcar(grupo, botao) {
@@ -189,11 +250,11 @@ function folhaMais() {
 // contato (meio, falou, obs) + conforme o desfecho: agendar · desfecho perdido · desfecho nao_achei · (venda = formulário de venda).
 const RESULTADOS = {
   venda: ['trophy', 'Venda', 'Abre o formulário da venda já preenchido'],
-  volto: ['calendar', 'Volto outro dia', 'Marca quando voltar'],
-  pensando: ['clock', 'Ainda pensando', 'Fica na carteira'],
-  perdido: ['circle-x', 'Perdido', 'Escolhe o motivo'],
-  naoachei: ['map-pin-off', 'Não achei', 'Endereço não existe ou o cliente não mora lá: sai da carteira'],
-  tentativa: ['phone', 'Só a tentativa', 'Ninguém atendeu: fica na carteira'],
+  volto: ['calendar', 'Retorno agendado', 'Registrar data e horário do retorno'],
+  pensando: ['clock', 'Em negociação', 'Cliente vai decidir; o lead segue na carteira'],
+  perdido: ['circle-x', 'Perdido', 'Selecionar o motivo oficial'],
+  naoachei: ['map-pin-off', 'Endereço não localizado', 'Endereço inexistente ou o cliente não reside no local: o lead é encerrado'],
+  tentativa: ['phone', 'Sem contato', 'Ninguém atendeu: o lead segue na carteira'],
 };
 const ICONE_MEIO = { visita: 'home', whatsapp: 'brand-whatsapp', ligacao: 'phone' };
 
@@ -213,23 +274,23 @@ function folhaVisita(l, inicial = {}) {
 <div class="sub" style="text-align:center;margin-top:-2px">${esc(l.nome)}</div>`;
     let h = '';
     if (st.passo === 'meio') {
-      h = `<h2 class="pergunta">Como foi?</h2>${Object.entries(MEIOS).map(([k, v]) => opcao('v-meio', k, ICONE_MEIO[k], v, '', st.meio === k)).join('')}`;
+      h = `<h2 class="pergunta">Tipo de contato</h2>${Object.entries(MEIOS).map(([k, v]) => opcao('v-meio', k, ICONE_MEIO[k], v, '', st.meio === k)).join('')}`;
     } else if (st.passo === 'falou') {
-      h = `<h2 class="pergunta">Falou com o cliente?</h2>${opcao('v-falou', 'sim', 'user-check', 'Sim', 'Conversou com ele', st.falou === true)}${opcao('v-falou', 'nao', 'user', 'Não', st.meio === 'visita' ? 'Ninguém em casa ou não atendeu' : 'Não atendeu ou não respondeu', st.falou === false)}`;
+      h = `<h2 class="pergunta">Houve contato com o cliente?</h2>${opcao('v-falou', 'sim', 'user-check', 'Sim', 'Falou com o cliente', st.falou === true)}${opcao('v-falou', 'nao', 'user', 'Não', st.meio === 'visita' ? 'Ninguém atendeu no endereço' : 'Cliente não atendeu ou não respondeu', st.falou === false)}`;
     } else if (st.passo === 'resultado') {
-      h = `<h2 class="pergunta">O que aconteceu?</h2>${resultados().map((k) => opcao('v-res', k, RESULTADOS[k][0], RESULTADOS[k][1], RESULTADOS[k][2], st.resultado === k)).join('')}`;
+      h = `<h2 class="pergunta">Resultado</h2>${resultados().map((k) => opcao('v-res', k, RESULTADOS[k][0], RESULTADOS[k][1], RESULTADOS[k][2], st.resultado === k)).join('')}`;
     } else if (st.passo === 'quando') {
-      h = `<h2 class="pergunta">Quando você volta?</h2>${blocoQuando('vv', { dia: st.q.dia, tipo: st.q.tipo })}<div id="f-erro" role="alert"></div>
+      h = `<h2 class="pergunta">Data do retorno</h2>${blocoQuando('vv', { dia: st.q.dia, tipo: st.q.tipo })}<div id="f-erro" role="alert"></div>
 <button type="button" class="btn b-dark" style="margin-top:14px" data-acao="v-quando-ok">Continuar ${ic('chevron-right')}</button>`;
     } else if (st.passo === 'motivo') {
-      h = `<h2 class="pergunta">Por que perdeu?</h2><div class="opcoes" id="g-motivo">${MOTIVOS_PERDA.map((m) => `<button type="button" data-acao="v-motivo" data-v="${esc(m)}" aria-pressed="${st.motivo === m}">${esc(m)}</button>`).join('')}</div>
+      h = `<h2 class="pergunta">Motivo da perda</h2><div class="opcoes" id="g-motivo">${MOTIVOS_PERDA.map((m) => `<button type="button" data-acao="v-motivo" data-v="${esc(m)}" aria-pressed="${st.motivo === m}">${esc(m)}</button>`).join('')}</div>
 <div id="caixa-outro" ${st.motivo === MOTIVO_OUTRO ? '' : 'hidden'}><label class="lbl" for="v-outro" style="display:block">Descreva o motivo</label><div class="inp"><textarea id="v-outro" rows="2">${esc(st.motivoTexto)}</textarea></div>
 <div id="f-erro" role="alert"></div><button type="button" class="btn b-dark" style="margin-top:12px" data-acao="v-outro-ok">Continuar ${ic('chevron-right')}</button></div>`;
     } else {
-      const resumo = [MEIOS[st.meio], st.falou ? 'falou com o cliente' : 'não falou', RESULTADOS[st.resultado][1]];
+      const resumo = [MEIOS[st.meio], st.falou ? 'com contato' : 'sem contato', RESULTADOS[st.resultado][1]];
       if (st.resultado === 'volto' && st.q.voltar_em) resumo.push(`volta ${hora(data(st.q.voltar_em))} · ${data(st.q.voltar_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`);
       if (st.resultado === 'perdido') resumo.push(st.motivo === MOTIVO_OUTRO ? st.motivoTexto : st.motivo);
-      h = `<h2 class="pergunta">Alguma observação?</h2>
+      h = `<h2 class="pergunta">Observação</h2>
 <div class="chips" style="margin-top:4px">${resumo.map((x) => `<span class="tag t-n" style="margin:0 6px 6px 0;padding:6px 10px;font-size:12.5px">${esc(x)}</span>`).join('')}</div>
 <div class="inp" style="margin-top:6px"><label class="sr" for="v-obs-visita">Observação (opcional)</label><textarea id="v-obs-visita" rows="3" placeholder="Opcional. Ex.: pediu para voltar com a esposa">${esc(st.obs)}</textarea></div>
 ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da sua carteira (encerrado).</div>' : ''}
@@ -238,7 +299,9 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
     return topo + h;
   };
 
-  const ir = (passo) => { pilha.push(st.passo); st.passo = passo; pintar(); };
+  // M1: depois de trocar de passo, ignora toques por 350 ms ("Sim" e "Venda" ficam no mesmo lugar da tela).
+  let trocouEm = 0;
+  const ir = (passo) => { pilha.push(st.passo); st.passo = passo; trocouEm = Date.now(); pintar(); };
   let raiz = null;
   const pintar = () => {
     const c = raiz.querySelector('#visita-corpo');
@@ -247,7 +310,7 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
     foco && foco.focus({ preventScroll: true });
   };
 
-  // Para "Volto outro dia": o mesmo seletor de dia + horário + tipo do Marcar retorno.
+  // Para "Retorno agendado": o mesmo seletor de dia + horário + tipo do Marcar retorno.
   const quandoClique = (b) => {
     const c = raiz.querySelector('#visita-corpo');
     {
@@ -263,28 +326,41 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
     }
   };
 
-  const salvar = async () => {
+  // M2: grava primeiro e só depois fecha; se o celular não deixar gravar, a folha fica aberta com o erro.
+  let salvando = false;
+  const salvar = async (botao) => {
+    if (salvando) return;
+    salvando = true; if (botao) botao.disabled = true;
     const obsUser = (raiz.querySelector('#v-obs-visita')?.value || '').trim();
-    const obs = [st.resultado === 'pensando' ? 'Ainda pensando' : '', obsUser].filter(Boolean).join(' · ');
+    const obs = [st.resultado === 'pensando' ? 'Em negociação' : '', obsUser].filter(Boolean).join(' · ');
     const campos = { lead_id: l.lead_id, meio: st.meio, falou: !!st.falou };
     if (obs) campos.obs = obs;
-    fecharFolha();
-    await registrar('contato', campos, { gps: st.meio === 'visita' ? st.gps : null });
+    try {
+      await registrar('contato', campos, { gps: st.meio === 'visita' ? st.gps : null });
+      if (st.resultado === 'volto') await registrar('agendar', { lead_id: l.lead_id, voltar_em: st.q.voltar_em, voltar_tipo: st.q.voltar_tipo });
+      else if (st.resultado === 'perdido') {
+        const d = { lead_id: l.lead_id, desfecho: 'perdido', motivo_perda: st.motivo };
+        if (st.motivo === MOTIVO_OUTRO) d.motivo_texto = st.motivoTexto;
+        await registrar('desfecho', d);
+      } else if (st.resultado === 'naoachei') await registrar('desfecho', { lead_id: l.lead_id, desfecho: 'nao_achei' });
+    } catch (err) {
+      console.error(err);
+      salvando = false; if (botao) botao.disabled = false;
+      const c = raiz.querySelector('#visita-corpo');
+      c && c.insertAdjacentHTML('beforeend', '<div class="banner banner-ruim">Não deu para gravar no celular. Tente de novo; se continuar, feche e abra o app.</div>');
+      return;
+    }
     if (st.resultado === 'volto') {
-      await registrar('agendar', { lead_id: l.lead_id, voltar_em: st.q.voltar_em, voltar_tipo: st.q.voltar_tipo });
+      fecharFolha();
       pedirPermissaoLembrete();
       toast(`Registrado · volta ${hora(data(st.q.voltar_em))}`);
     } else if (st.resultado === 'perdido') {
-      const d = { lead_id: l.lead_id, desfecho: 'perdido', motivo_perda: st.motivo };
-      if (st.motivo === MOTIVO_OUTRO) d.motivo_texto = st.motivoTexto;
-      await registrar('desfecho', d);
       toast('Registrado · lead perdido');
       irPara('#carteira');
     } else if (st.resultado === 'naoachei') {
-      await registrar('desfecho', { lead_id: l.lead_id, desfecho: 'nao_achei' });
       toast('Registrado · lead encerrado');
       irPara('#carteira');
-    } else toast(st.meio === 'visita' ? 'Visita registrada' : 'Contato registrado');
+    } else { fecharFolha(); toast(st.meio === 'visita' ? 'Visita registrada' : 'Contato registrado'); }
   };
 
   abrirFolha('folha-visita', '<div id="visita-corpo"></div>', (f) => {
@@ -293,6 +369,7 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
     f.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-acao]'); if (!b) return;
       const a = b.dataset.acao; const v = b.dataset.v;
+      if (a !== 'v-fechar' && a !== 'v-voltar' && Date.now() - trocouEm < 350) return; // toque duplo
       if (a === 'vv-dia' || a === 'vv-tipo') return quandoClique(b);
       if (a === 'v-fechar') return fecharFolha();
       if (a === 'v-voltar') { st.passo = pilha.pop() || 'meio'; return pintar(); }
@@ -302,7 +379,8 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
         st.resultado = v;
         if (v === 'venda') {
           // A visita fica registrada (falou) e o formulário da venda abre já preenchido.
-          fecharFolha();
+          if (salvando) return;
+          salvando = true;
           await registrar('contato', { lead_id: l.lead_id, meio: st.meio, falou: true }, { gps: st.meio === 'visita' ? st.gps : null });
           toast('Visita registrada · agora os dados da venda');
           vendaForm = formVenda(lead(l.lead_id) || l);
@@ -327,7 +405,7 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
         if (!st.motivoTexto) { raiz.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">Descreva o motivo.</div>'; return; }
         return ir('obs');
       }
-      if (a === 'v-salvar') return salvar();
+      if (a === 'v-salvar') return salvar(b);
     });
     f.addEventListener('input', (e) => { if (e.target.id === 'v-obs-visita') st.obs = e.target.value; if (e.target.id === 'v-outro') st.motivoTexto = e.target.value; });
   });
@@ -442,14 +520,22 @@ function abrirFolhaSenha() {
 <form id="form-senha" novalidate><label class="lbl" for="s-senha" style="display:block">Senha de ${esc(v.chave || '')}</label>
 <div class="inp grande"><input id="s-senha" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" minlength="4"></div>
 <div id="f-erro" role="alert"></div>
-<button type="submit" class="btn b-lime" style="margin-top:14px">${ic('key')} Entrar</button></form>`, (f) => {
+<button type="submit" class="btn b-lime" style="margin-top:14px">${ic('key')} Entrar</button>
+<button type="button" class="btn b-out" style="margin-top:8px" data-acao="senha-depois">Agora não (continuar anotando)</button></form>`, (f) => {
+    f.querySelector('[data-acao="senha-depois"]').addEventListener('click', () => { senhaAdiada = true; fecharFolha(); pintarAvisoSenha(); });
     f.querySelector('#form-senha').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const botao = f.querySelector('button[type=submit]');
+      if (botao.disabled) return;
       const senha = f.querySelector('#s-senha').value;
       if (senha.length < 4) { f.querySelector('#f-erro').innerHTML = '<div class="ajuda ruim">A senha tem 4 letras ou números, ou mais.</div>'; return; }
+      botao.disabled = true;
       const r = await entrar(v.chave, senha);
+      botao.disabled = false;
       if (!r.ok) { f.querySelector('#f-erro').innerHTML = `<div class="banner banner-ruim">${esc(mensagemLogin(r))}</div>`; return; }
+      senhaAdiada = false;
       fecharFolha();
+      pintarAvisoSenha();
       ligarRotaSeVendedor(); // token novo para o serviço de rota
       toast('Pronto, enviando a fila');
     });
@@ -492,7 +578,7 @@ function prepararAnotar() {
     if (final || d.length >= 11) {
       raiz.querySelector('#caixa-tel').classList.add('erro');
       ajuda.className = 'ajuda ruim';
-      ajuda.textContent = 'Telefone inválido: precisa de DDD + 9 + 8 números.';
+      ajuda.textContent = 'Telefone inválido: precisa de DDD + 9 + 8 números (celular; fixo não é aceito).';
     }
     return false;
   };
@@ -535,8 +621,17 @@ function prepararAnotar() {
   raiz.querySelector('#vq-data').addEventListener('change', (e) => { st.dataOutro = e.target.value; });
   ligarQuando(raiz.querySelector('#form-lead'), 'vq', st);
 
-  raiz.querySelector('#form-lead').addEventListener('submit', (e) => { e.preventDefault(); salvarLead(); });
+  raiz.querySelector('#form-lead').addEventListener('submit', (e) => { e.preventDefault(); travado(salvarLead); });
   if (!tel.value) setTimeout(() => tel.focus(), 50);
+}
+
+let salvandoForm = false; // I1: trava de toque duplo do Salvar (Anotar) e do Lançar venda
+async function travado(fn) {
+  if (salvandoForm) return;
+  salvandoForm = true;
+  const botoes = document.querySelectorAll('button[type=submit]');
+  botoes.forEach((b) => { b.disabled = true; });
+  try { await fn(); } finally { salvandoForm = false; botoes.forEach((b) => { b.disabled = false; }); }
 }
 
 async function salvarLead() {
@@ -547,7 +642,7 @@ async function salvarLead() {
     if (foco) { const el = raiz.querySelector(foco); el && el.focus(); }
   };
   const tel = normalizarTelefone(raiz.querySelector('#f-tel').value);
-  if (!telefoneValido(tel)) return erro('Telefone inválido: precisa de DDD + 9 + 8 números.', '#f-tel');
+  if (!telefoneValido(tel)) return erro('Telefone inválido: precisa de DDD + 9 + 8 números (celular; fixo não é aceito).', '#f-tel');
   const nome = raiz.querySelector('#f-nome').value.trim();
   if (!nome) return erro('Falta o nome.', '#f-nome');
   const gps = gpsForm && gpsForm !== 'buscando' ? gpsForm : null;
@@ -585,6 +680,7 @@ async function salvarLead() {
   await lembrarCanal(campos.canal);
   if (campos.voltar_em) pedirPermissaoLembrete();
   form = null; gpsForm = null;
+  await apagarRascunho('anotar');
   irPara('#dia');
   toast('Salvo');
 }
@@ -650,7 +746,7 @@ function prepararVenda() {
   tel.addEventListener('blur', () => {
     const d = normalizarTelefone(tel.value);
     if (!d) return;
-    if (!telefoneValido(d)) { ajudaTel.className = 'ajuda ruim'; ajudaTel.textContent = 'Telefone inválido: precisa de DDD + 9 + 8 números.'; return; }
+    if (!telefoneValido(d)) { ajudaTel.className = 'ajuda ruim'; ajudaTel.textContent = 'Telefone inválido: precisa de DDD + 9 + 8 números (celular; fixo não é aceito).'; return; }
     if (!f.daCarteira) {
       const meu = carteira().find((l) => l.telefone === d && (l.status === 'ativo' || l.status === 'conflito'));
       if (meu) { ajudaTel.className = 'ajuda alerta'; ajudaTel.textContent = `Este telefone já está na sua carteira (${meu.nome}): a venda vai para esse lead.`; }
@@ -659,8 +755,8 @@ function prepararVenda() {
     }
   });
   ligarEndereco(raiz, 'v', f, { gps: () => f.gps || null });
-  raiz.querySelector('#form-venda').addEventListener('submit', (e) => { e.preventDefault(); salvarVenda(); });
-  if (!f.daCarteira && !f.nome && !f.corrigirSeq) setTimeout(() => { const r = raiz.querySelector('#v-rua'); r && r.focus(); }, 50);
+  raiz.querySelector('#form-venda').addEventListener('submit', (e) => { e.preventDefault(); travado(salvarVenda); });
+  if (!f.daCarteira && !f.nome && !f.corrigirSeq) setTimeout(() => { const r = raiz.querySelector('#v-nome'); r && r.focus(); }, 50);
 }
 
 async function salvarVenda() {
@@ -679,7 +775,7 @@ async function salvarVenda() {
   const nome = raiz.querySelector('#v-nome').value.trim();
   if (!nome) return erro('Falta o nome do cliente.', '#v-nome');
   const tel = normalizarTelefone(raiz.querySelector('#v-tel').value);
-  if (!telefoneValido(tel)) return erro('Telefone inválido: precisa de DDD + 9 + 8 números.', '#v-tel');
+  if (!telefoneValido(tel)) return erro('Telefone inválido: precisa de DDD + 9 + 8 números (celular; fixo não é aceito).', '#v-tel');
   const email = raiz.querySelector('#v-email').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return erro('E-mail inválido. Corrija ou apague.', '#v-email');
   const cpf = soDigitos(raiz.querySelector('#v-cpf').value);
@@ -710,8 +806,9 @@ async function salvarVenda() {
     await registrar('venda', campos, { gps });
   }
   if (end.sub) await lembrarSub(end.sub);
-  const id = f.leadId;
+  const id = idFinal(f.leadId);
   vendaForm = null;
+  await apagarRascunho('venda');
   toast('Venda lançada · aguardando CTN', 'trophy');
   location.replace(`#lead/${encodeURIComponent(id)}`);
 }
@@ -736,6 +833,7 @@ function abrirCorrecaoVenda(seq) {
 // No navegador comum rotaDisponivel() é false: nada aparece e nada é chamado.
 async function ligarRotaSeVendedor() {
   if (DEMO || !E.sessao || ehLider() || !rotaDisponivel()) return;
+  // A sessão leva o token e, se o servidor mandou, inicio/fim/dias_sem_rota (login e sync).
   await iniciarRota(E.sessao);
   await atualizarRota();
 }
@@ -753,6 +851,86 @@ async function acaoRota(fn, texto) {
   if (r && r.ok === false && r.erro) toast(r.erro.mensagem || 'Não deu certo agora', 'alert-triangle');
   else if (texto) toast(texto);
   await atualizarRota();
+}
+
+// ---------- Rascunho do Anotar e da Venda (I9) ----------
+// O que está sendo digitado vai para o celular (IndexedDB) a cada campo: voltar do Android, ligação ou o
+// Android fechar o app não apagam mais. Vale por 24 h. Some ao salvar ou ao descartar.
+const rascunhos = { anotar: null, venda: null };
+const RASCUNHO_VALE_MS = 24 * 3600000;
+let relogioRascunho = null;
+const semTransitorio = (f) => { const o = {}; for (const [k, v] of Object.entries(f || {})) if (!['gps', 'gpsPedido'].includes(k) && typeof v !== 'function') o[k] = v; return o; };
+function guardarRascunho() {
+  if (DEMO) return;
+  const tipo = tela.dataset.tela === 'anotar' ? 'anotar' : tela.dataset.tela === 'venda-form' ? 'venda' : '';
+  if (!tipo) return;
+  clearTimeout(relogioRascunho);
+  relogioRascunho = setTimeout(async () => {
+    const f = tipo === 'anotar' ? form : vendaForm;
+    if (!f || f.corrigirSeq) return; // correção de item recusado: o item já está guardado na fila
+    const vazio = tipo === 'anotar' ? !(f.telefoneMascara || f.nome || f.ruaTexto || f.cpf) : !(f.nome || f.telefoneMascara || f.cpf || f.matricula) || (f.daCarteira && !f.cpf && !f.matricula && !f.obs && !f.email);
+    if (vazio) { await apagarRascunho(tipo); return; }
+    rascunhos[tipo] = { form: JSON.parse(JSON.stringify(semTransitorio(f))), salvo_em: Date.now() };
+    try { await E.db.set(`rascunho_${tipo}`, rascunhos[tipo]); } catch (_) { /* sem espaço: segue sem rascunho */ }
+  }, 400);
+}
+async function apagarRascunho(tipo) {
+  clearTimeout(relogioRascunho);
+  rascunhos[tipo] = null;
+  if (!DEMO && E.db) try { await E.db.del(`rascunho_${tipo}`); } catch (_) { /* nada */ }
+}
+async function carregarRascunhos() {
+  for (const tipo of ['anotar', 'venda']) {
+    const r = await E.db.get(`rascunho_${tipo}`);
+    if (r && r.form && Date.now() - (r.salvo_em || 0) < RASCUNHO_VALE_MS) rascunhos[tipo] = r;
+    else if (r) await E.db.del(`rascunho_${tipo}`);
+  }
+}
+const quemDoRascunho = (f) => f.nome || f.telefoneMascara || 'cliente sem nome';
+function avisoRascunho(tipo) {
+  const alvo = tela.querySelector(tipo === 'anotar' ? '#form-lead' : '#form-venda');
+  if (!alvo) return;
+  alvo.insertAdjacentHTML('afterbegin', `<div class="banner banner-ok" id="aviso-rascunho" style="display:flex;gap:8px;align-items:center">${ic('history')}<span class="flex1">Continuando ${tipo === 'anotar' ? 'a anotação' : 'a venda'} que ficou aberta.</span><button type="button" class="link-mini" data-acao="descartar-rascunho" data-tipo="${tipo}">Descartar</button></div>`);
+}
+function pintarRascunhos() {
+  const el = document.getElementById('rascunhos');
+  if (!el) return;
+  const itens = [];
+  if (rascunhos.anotar) itens.push(['anotar', '#anotar', `Continuar a anotação de ${quemDoRascunho(rascunhos.anotar.form)}`]);
+  const rv = rascunhos.venda && rascunhos.venda.form;
+  if (rv) itens.push(['venda', `#venda/${encodeURIComponent(rv.daCarteira ? rv.leadId : 'nova')}`, `Continuar a venda de ${quemDoRascunho(rv)}`]);
+  el.innerHTML = itens.map(([tipo, destino, texto]) => `<div class="card rascunho" style="margin-top:10px;padding:10px 14px;display:flex;gap:10px;align-items:center">${ic('history')}<button type="button" class="flex1" style="text-align:left;font-weight:700" data-acao="continuar-rascunho" data-destino="${esc(destino)}">${esc(texto)}</button><button type="button" class="link-mini" data-acao="descartar-rascunho" data-tipo="${tipo}">Descartar</button></div>`).join('');
+}
+document.addEventListener('input', guardarRascunho);
+document.addEventListener('change', guardarRascunho);
+document.addEventListener('click', (e) => { if (e.target.closest('#tela') && e.target.closest('[data-acao],button')) guardarRascunho(); });
+
+// ---------- Versão nova do app (I7: atualização automática) ----------
+// O service worker novo entra sozinho (skipWaiting). Quando ele assume e o vendedor NÃO está no meio de um
+// formulário ou folha, a página recarrega sozinha; senão recarrega assim que ele sair do formulário.
+let versaoNova = false;
+function noMeioDeAlgo() {
+  if (folhas.children.length || document.querySelector('[role="dialog"]')) return true;
+  if (rota.nome === 'anotar' || (rota.nome === 'venda' && rota.id)) return true;
+  const a = document.activeElement;
+  return !!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.value);
+}
+function tentarAtualizarVersao() {
+  if (!versaoNova || noMeioDeAlgo()) return;
+  versaoNova = false;
+  location.reload();
+}
+function ligarAtualizacao(reg, tinhaControlador) {
+  let ultimaBusca = Date.now();
+  const buscar = () => { ultimaBusca = Date.now(); reg.update().catch(() => { /* sem sinal: tenta depois */ }); };
+  buscar();
+  setInterval(buscar, 30 * 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - ultimaBusca > 5 * 60000) buscar(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!tinhaControlador) return; // primeira instalação: já está na versão certa
+    versaoNova = true;
+    tentarAtualizarVersao();
+  });
 }
 
 // ---------- cliques (delegação) ----------
@@ -785,7 +963,16 @@ const acoes = {
   visita(b) { const l = lead(b.dataset.id); l && folhaVisita(l); },
   venda(b) { const l = lead(b.dataset.id); if (!l) return; vendaForm = formVenda(l); irPara(`#venda/${encodeURIComponent(l.lead_id)}`); },
   'venda-nova'() { vendaForm = formVenda(null); irPara('#venda/nova'); },
-  'fechar-venda'() { const volta = vendaOrigem || '#dia'; vendaForm = null; irPara(volta); },
+  'fechar-venda'() { const volta = vendaOrigem || '#dia'; vendaForm = null; apagarRascunho('venda'); irPara(volta); },
+  'digitar-senha'() { senhaAdiada = false; if (!navigator.onLine) { toast('Sem sinal agora. Quando tiver, digite a senha.', 'wifi-off'); return; } abrirFolhaSenha(); },
+  'continuar-rascunho'(b) { irPara(b.dataset.destino); },
+  async 'descartar-rascunho'(b) {
+    if (!confirm('Descartar o que foi digitado?')) return;
+    await apagarRascunho(b.dataset.tipo);
+    if (b.dataset.tipo === 'anotar') { form = null; if (rota.nome === 'anotar') desenhar(true); }
+    if (b.dataset.tipo === 'venda') { vendaForm = null; if (rota.nome === 'venda' && rota.id) irPara('#venda'); }
+    pintarRascunhos();
+  },
   'corrigir-venda'(b) { abrirCorrecaoVenda(Number(b.dataset.seq)); },
   agendar(b) { const l = lead(b.dataset.id); l && folhaAgendar(l); },
   editar(b) { const l = lead(b.dataset.id); l && folhaEditar(l); },
@@ -823,7 +1010,7 @@ const acoes = {
       return;
     }
     if (!confirm('Sair deste celular? Para entrar de novo precisa da senha e de sinal.')) return;
-    if (await sair()) { await pararRota(); rotaEstado = null; irPara('#entrar'); }
+    if (await sair()) { await pararRota(); rotaEstado = null; rascunhos.anotar = rascunhos.venda = null; irPara('#entrar'); }
   },
 };
 
@@ -922,9 +1109,11 @@ async function checarLembretes() {
 async function comecar() {
   let dados = null;
   if (DEMO) dados = (await import('./demo.js')).dadosDemo();
+  if (rotaDisponivel()) definirPlataforma('apk'); // dentro do APK: login e sync vão com plataforma:'apk'
   try {
     await iniciar({ demo: DEMO, dadosDemo: dados });
     await iniciarLider({ db: E.db, demo: DEMO });
+    if (!DEMO) await carregarRascunhos();
   } catch (err) {
     tela.innerHTML = `<main class="wrap"><div class="banner banner-ruim">Este navegador não deixou guardar dados no celular. Abra no Chrome (Android) ou Safari (iPhone), fora da aba anônima.</div></main>`;
     console.error(err);
@@ -935,10 +1124,19 @@ async function comecar() {
   if (DEMO) abrirDemo();
 
   if (!DEMO) {
+    pedirArmazenamentoPersistente().then(() => { if (rota.nome === 'eu') desenhar(); });
+    quandoMudarRota(() => ligarRotaSeVendedor()); // horário ou dias sem rota mudaram no servidor
     sincronizar('abrir');
-    window.addEventListener('online', () => { desenhar(); sincronizar('online'); });
+    window.addEventListener('online', () => { senhaAdiada = false; desenhar(); sincronizar('online'); });
     window.addEventListener('offline', () => desenhar());
-    setInterval(() => { if (document.visibilityState === 'visible') sincronizar('intervalo'); }, SYNC_INTERVALO_MS);
+    // I12: com fila vazia, busca a carteira a cada 5 min (com item na fila, a cada SYNC_INTERVALO_MS).
+    let ultimoCiclo = 0;
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (!pendentes().length && Date.now() - ultimoCiclo < 5 * 60000) return;
+      ultimoCiclo = Date.now();
+      sincronizar('intervalo');
+    }, SYNC_INTERVALO_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar('voltou'); checarLembretes(); } });
     setInterval(checarLembretes, 30000);
     checarLembretes();
@@ -946,7 +1144,8 @@ async function comecar() {
     setInterval(() => { if (document.visibilityState === 'visible' && document.getElementById('cartao-rota')) atualizarRota(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarRota(); });
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch((e) => console.warn('service worker', e));
+      const tinhaControlador = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('sw.js').then((reg) => ligarAtualizacao(reg, tinhaControlador)).catch((e) => console.warn('service worker', e));
       navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.abrir_lead) irPara(`#lead/${encodeURIComponent(e.data.abrir_lead)}`); });
     }
   }

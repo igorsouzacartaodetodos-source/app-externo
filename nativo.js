@@ -10,7 +10,8 @@
 // estadoRota() → { disponivel, ativo, sessao, dentroExpediente, permissaoLocalizacao: 'nenhuma'|'em_uso'|'sempre',
 //   localizacaoPrecisa, notificacoes, otimizacaoBateriaIgnorada, economiaBateria, gpsLigado, temRede,
 //   pendentes, estadosPendentes, ultimoEnvio, ultimoErro, ultimoPonto:{em,lat,lng,precisao_m}|null,
-//   proximoInicio, inicio, fim, vendedor, android, fabricante, versaoApk }
+//   proximoInicio, inicio, fim, vendedor, android, fabricante, versaoApk,
+//   diasSemRota, sessaoEncerrada (código | null), alarmeExato, pendentesDoVendedor }   (os 4 últimos: APK 0.1.1+)
 import { API_URL } from './config.js';
 
 const INICIO_PADRAO = '08:00';
@@ -64,6 +65,9 @@ function apiCompleta(url) {
  * Liga a rota para a sessão do vendedor. Pode chamar sempre (login e cada abertura): só atualiza o token e o horário.
  * sessao = E.sessao ({token, vendedor:{chave,...}}); opcionais: inicio/fim ('HH:MM', CONFIG ROTA_INICIO/ROTA_FIM), apiUrl.
  * Fora do expediente o serviço não grava e fica agendado para o próximo início (resultado 'fora_do_expediente').
+ * APK 0.1.1+: nos dias de diasSemRota/dias_sem_rota não grava nada. Se o servidor recusar a sessão (token_expirado, negado,
+ * aparelho_diferente, vendedor_inativo), o serviço para sozinho, estadoRota().sessaoEncerrada traz o código e a rota
+ * só volta com um iniciarRota novo (depois do login).
  */
 export async function iniciarRota(sessao) {
   if (!rotaDisponivel()) return { disponivel: false };
@@ -75,6 +79,8 @@ export async function iniciarRota(sessao) {
     inicio: sessao.inicio || sessao.rota_inicio || INICIO_PADRAO,
     fim: sessao.fim || sessao.rota_fim || FIM_PADRAO,
     vendedor: v && typeof v === 'object' ? String(v.chave || '') : String(v || ''),
+    // 0.5.1: dias sem rota (feriado, folga, férias) vindos do servidor em rota.dias_sem_rota (AAAA-MM-DD)
+    diasSemRota: Array.isArray(sessao.dias_sem_rota) ? sessao.dias_sem_rota : [],
   });
 }
 
@@ -105,4 +111,12 @@ export async function abrirConfigApp() {
 /** Manda já o que está guardado no celular, sem esperar os 5 minutos. */
 export async function enviarRotaAgora() {
   return chamarNativo('enviarAgora');
+}
+
+/**
+ * APK 0.1.1+: procura APK novo agora (o app já procura sozinho ao abrir, no máximo 1 vez por hora).
+ * Devolve { status: 'em_dia'|'pronta'|'sem_info'|'falha_download', atual, disponivel? }. Se 'pronta', o app mostra "Atualizar".
+ */
+export async function verificarAtualizacao() {
+  return chamarNativo('verificarAtualizacao');
 }

@@ -29,7 +29,7 @@ h1{font-size:27px;font-weight:700;letter-spacing:-.4px}
 
 /* Barra de abas flutuante */
 .tab{position:fixed;left:50%;transform:translateX(-50%);width:calc(100% - 32px);max-width:448px;bottom:calc(22px + env(safe-area-inset-bottom));height:66px;background:#fff;border-radius:33px;box-shadow:0 6px 24px rgba(15,61,46,.16);display:flex;align-items:center;justify-content:space-around;padding:0 8px;z-index:20}
-.tab>a,.tab>button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;color:#6E7F75;gap:2px;width:64px;min-height:56px}
+.tab>a,.tab>button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11.5px;color:#5E6F65;gap:2px;width:64px;min-height:56px}
 .tab>a .ic,.tab>button .ic{font-size:23px}
 .tab>a.on{color:var(--verde);font-weight:700}
 .tab>.fab{width:58px;height:58px;min-height:58px;border-radius:50%;background:var(--limao);color:var(--verde);margin-top:-26px;box-shadow:0 6px 16px rgba(120,160,20,.4)}
@@ -130,7 +130,7 @@ button[aria-checked="true"] .chave::after{left:25px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* v0.3: endereço com busca de rua */
-.linha-gps{display:flex;align-items:center;gap:5px;font-size:12.5px;color:#8A9A90;margin:2px 0 0;min-height:20px}
+.linha-gps{display:flex;align-items:center;gap:5px;font-size:13px;color:#4F6157;margin:2px 0 0;min-height:20px}
 .linha-gps .ic{font-size:15px}
 .sug{background:#fff;border-radius:16px;margin-top:6px;box-shadow:0 6px 22px rgba(15,61,46,.14);overflow:hidden}
 .sug-item{display:block;width:100%;text-align:left;padding:10px 16px;min-height:52px;border:0;border-bottom:1px solid #F1F4EE;background:none;font:inherit;color:inherit;cursor:pointer}
@@ -167,3 +167,13 @@ button[aria-checked="true"] .chave::after{left:25px}
 .rota-card .rota-item{display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid #EEF1EB;font-size:13.5px;line-height:1.3}
 .rota-card .rota-item .btn{width:auto;min-height:40px;padding:0 14px}
 .rota-card .ri-ic{color:#A8301F;font-size:20px;display:flex}
+
+/* v0.5.1: sessão vencida (faixa no topo), rascunho, endereço recolhido na venda */
+#aviso-senha{position:fixed;left:0;right:0;top:0;z-index:40;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 14px 8px;background:#FFF0D2;color:#5A3D00;font-size:13.5px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+#aviso-senha .ic{font-size:20px}
+#aviso-senha button{background:#0F3D2E;color:#C8F04D;border-radius:12px;padding:8px 14px;font-weight:700;min-height:40px}
+details.recolhe{margin-top:6px}
+details.recolhe>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-height:44px}
+details.recolhe>summary::-webkit-details-marker{display:none}
+details.recolhe[open]>summary .ic{transform:rotate(180deg)}
+.rascunho .ic{color:#5E6F65;font-size:20px}

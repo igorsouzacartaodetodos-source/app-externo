@@ -141,6 +141,7 @@ export function telaDia() {
 <div id="cartao-rota"></div>
 ${cardVendas()}
 <div class="row" style="gap:10px;margin-top:12px"><a href="#anotar" class="btn b-dark btn-p flex1">${ic('user-plus')} Anotar lead</a><a href="#venda" class="btn b-lime btn-p flex1">${ic('trophy')} Registrar venda</a></div>
+<div id="rascunhos"></div>
 ${avisos.length ? `<div class="lbl">Avisos</div><div class="card">${avisos.map((a) => {
     const [nome, cor] = iconeAviso[a.tipo] || ['bell', '#0F6B45'];
     const alvo = a.lead_id ? `href="#lead/${encodeURIComponent(a.lead_id)}"` : 'href="#carteira"';
@@ -153,12 +154,14 @@ ${rodapeDemo()}
 
 // ---------- 3. Anotar lead ----------
 export function proximosDias() {
-  // Hoje, Amanhã e o próximo dia útil depois de amanhã (como "Sex 18" no modelo).
+  // Hoje, o próximo dia útil ("Amanhã" se for amanhã; numa sexta vira "Seg 21") e o dia útil seguinte (como "Sex 18").
+  // Não existe expediente no sábado nem no domingo.
+  const util = (d) => { while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return d; };
   const hoje = new Date();
-  const am = amanhaDe(hoje);
-  const terceiro = amanhaDe(am);
-  while (terceiro.getDay() === 0 || terceiro.getDay() === 6) terceiro.setDate(terceiro.getDate() + 1);
-  return [{ id: 'hoje', txt: 'Hoje', d: hoje }, { id: 'amanha', txt: 'Amanhã', d: am }, { id: 'dia3', txt: diaCurto(terceiro), d: terceiro }];
+  const am = util(amanhaDe(hoje));
+  const ehAmanha = mesmoDia(am, amanhaDe(hoje));
+  const terceiro = util(amanhaDe(am));
+  return [{ id: 'hoje', txt: 'Hoje', d: hoje }, { id: 'amanha', txt: ehAmanha ? 'Amanhã' : diaCurto(am), d: am }, { id: 'dia3', txt: diaCurto(terceiro), d: terceiro }];
 }
 
 export function blocoQuando(prefixo, { dia = '', hora: h = 10, minuto = 0, tipo = 'visita', dataOutro = '' } = {}) {
@@ -374,14 +377,14 @@ export function telaVenda(f) {
 ${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusada: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve de novo.</div>` : ''}
 ${cli}
 <form id="form-venda" novalidate autocomplete="off">
-<div class="row" style="gap:10px;align-items:flex-end"><div class="flex1">${campo('v-dia', 'Dia', f.dataVenda, `type="date" max="${esc(f.hoje)}"`)}</div><div class="flex1">${campo('v-hora', 'Hora', f.horaVenda, 'type="time" step="60"')}</div></div>
-${htmlEndereco('v', f)}
 ${campo('v-nome', 'Nome do cliente', f.nome, 'type="text" autocapitalize="words" placeholder="Nome completo"')}
 ${campo('v-tel', 'Telefone', f.telefoneMascara, 'type="tel" inputmode="numeric" placeholder="(11) 9____-____" aria-describedby="v-tel-ajuda"')}
 <div id="v-tel-ajuda" class="ajuda" role="status"></div>
-${campo('v-email', 'E-mail (opcional)', f.email, 'type="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="nome@email.com"')}
 <div class="row" style="gap:10px;align-items:flex-end"><div class="flex1">${campo('v-cpf', 'CPF', f.cpf, `type="text" inputmode="numeric" placeholder="${f.cpfMascaradoAtual ? esc(f.cpfMascaradoAtual) : '000.000.000-00'}" aria-describedby="v-cpf-ajuda"`)}</div><div style="width:42%">${campo('v-mat', 'Matrícula', f.matricula, 'type="text" inputmode="numeric" placeholder="Só números" maxlength="20"')}</div></div>
 <div id="v-cpf-ajuda" class="ajuda">${f.cpfMascaradoAtual ? `CPF já anotado (${esc(f.cpfMascaradoAtual)}): só preencha se for outro.` : 'Precisa do CPF ou da matrícula (um dos dois) para achar no CTN.'}</div>
+<div class="row" style="gap:10px;align-items:flex-end"><div class="flex1">${campo('v-dia', 'Dia da venda', f.dataVenda, `type="date" max="${esc(f.hoje)}"`)}</div><div class="flex1">${campo('v-hora', 'Hora', f.horaVenda, 'type="time" step="60"')}</div></div>
+<details class="recolhe" ${f.ruaTexto || f.rua || f.livre ? 'open' : ''}><summary class="lbl">Endereço (opcional) ${ic('chevron-down')}</summary>${htmlEndereco('v', f)}</details>
+${campo('v-email', 'E-mail (opcional)', f.email, 'type="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="nome@email.com"')}
 <label class="lbl" for="v-obs" style="display:block">Observação (opcional)</label><div class="inp"><textarea id="v-obs" rows="2" placeholder="Ex.: pagou no Pix, 2 dependentes">${esc(f.obs || '')}</textarea></div>
 <div class="banner banner-ok" style="font-size:13px">A venda só conta quando aparecer no CTN. Até lá fica <b>venda lançada · aguardando CTN</b>.</div>
 <div id="erro-venda" role="alert"></div>
@@ -437,6 +440,8 @@ ${cardVendas({ comFaltam: true })}
 ${r.length ? `<div>${ic('alert-circle')}<span class="flex1" style="font-weight:600">Para corrigir</span><span class="val" style="color:#A8301F;font-weight:700">${r.length}</span></div>` : ''}
 </div>
 ${E.ultimoErro && !E.demo ? `<div class="banner banner-alerta">${esc(E.ultimoErro)}</div>` : ''}
+${E.precisaSenha && !E.demo ? `<div class="banner banner-alerta">Sessão venceu: o que você anotar fica guardado no celular. Com sinal, digite a senha para enviar. <button type="button" class="link-mini" data-acao="digitar-senha">Digitar senha</button></div>` : ''}
+${E.persistido === false && !E.demo ? `<div class="banner banner-alerta">${ic('alert-triangle')} Este navegador pode apagar os dados do app se o celular ficar sem espaço. Envie a fila sempre que tiver sinal e instale o app na tela inicial.</div>` : ''}
 <button type="button" class="btn b-dark" style="margin-top:10px" data-acao="enviar" ${E.sincronizando ? 'disabled' : ''}>${ic('send')} Enviar agora</button>
 
 ${r.length ? `<div class="lbl" style="color:#A8301F">Precisam de você</div>${r.map((ev) => `<div class="card" style="padding:12px 16px;margin-bottom:8px"><div style="font-weight:700">${esc(ev.tipo === 'lead_novo' ? `Lead novo: ${ev.nome || ''}` : rotuloEvento(ev))}</div><div class="sub" style="margin:2px 0 8px">${esc(textoRecusa(ev._motivo))}</div><div class="row" style="gap:8px">${ev.tipo === 'lead_novo' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ev.tipo === 'venda' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir-venda" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ''}<button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${ev.seq}">${ic('trash')} Descartar</button></div></div>`).join('')}` : ''}
@@ -447,6 +452,7 @@ ${r.length ? `<div class="lbl" style="color:#A8301F">Precisam de você</div>${r.
 <div>${ic('map-pin')}<span class="flex1" style="font-weight:600">Unidade</span><span class="val">${esc(v.unidade || '')}</span></div>
 <button type="button" data-acao="lembretes">${ic('bell')}<span class="flex1" style="font-weight:600">Lembretes</span><span class="val">${esc(lemb)}</span></button>
 <div>${ic('device-mobile')}<span class="flex1" style="font-weight:600">Versão do app</span><span class="val">${esc(VERSAO)}</span></div>
+${E.persistido != null && !E.demo ? `<div>${ic(E.persistido ? 'shield-check' : 'alert-triangle')}<span class="flex1" style="font-weight:600">Dados no celular</span><span class="val">${E.persistido ? 'protegidos' : 'podem ser apagados'}</span></div>` : ''}
 ${ehLider() ? `<a href="#lider/hoje">${ic('layout-dashboard')}<span class="flex1" style="font-weight:600">Voltar ao sistema do líder</span></a>` : `<button type="button" data-acao="sair">${ic('logout', 'ic-ruim')}<span class="flex1" style="font-weight:600;color:#A8301F">Sair</span></button>`}
 </div>
 ${rodapeDemo()}

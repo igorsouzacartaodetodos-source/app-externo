@@ -58,7 +58,7 @@ function quandoPonto(v) {
 export function htmlMapa() {
   const d = data(M.data) || new Date();
   const atual = M.r && M.r.servidor_em ? ` · atualizado ${hora(data(M.r.servidor_em))}` : '';
-  return `<div class="top"><div><h1>Mapa</h1><div class="sub">${esc(diaLongo(d))} · rota desde que o app ligou${esc(atual)}${M.data === hojeTxt() ? ' · atualiza a cada 1 min' : ''}</div></div>
+  return `<div class="top"><div><h1>Mapa</h1><div class="sub">${esc(diaLongo(d))} · rota desde que o app ligou${esc(atual)}${M.data === hojeTxt() ? ' · atualiza a cada 2 min' : ''}</div></div>
 <div class="row"><label class="chip-l">${ic('calendar')}<span class="sr">Dia</span><input type="date" id="l-data-mapa" value="${esc(M.data)}" max="${hojeTxt()}"></label>
 <button type="button" class="chip-l" data-l="mapa-recarregar">${ic('refresh')} Atualizar</button></div></div>
 <div id="mapa-erro">${M.erro ? `<div class="banner" style="background:#FDE3DF;color:#7E2214"><b>${esc(M.erro)}</b></div>` : ''}</div>
@@ -168,13 +168,26 @@ export function pararMapa() {
   M.mapa = null; M.grupoV = null; M.grupoSel = null; M.ajusteFeito = '';
 }
 
+const INTERVALO_MS = 2 * 60000; // I12: a cada 2 min (antes 1 min), só com a tela visível
+let ultimaCarga = 0;
+let ouvindoVisibilidade = false;
+function aoVoltarParaTela() {
+  if (document.visibilityState !== 'visible' || !document.getElementById('mapa-l')) return;
+  // M4: deixado aberto de um dia para o outro, o mapa passa para o dia novo.
+  if (M.diaDeHoje && M.diaDeHoje !== hojeTxt() && M.data === M.diaDeHoje) { trocarDataMapa(hojeTxt()); return; }
+  if (M.data === hojeTxt() && Date.now() - ultimaCarga > INTERVALO_MS && !M.carregando) carregar(true);
+}
 function ligarRelogio() {
   clearInterval(M.relogio);
+  M.diaDeHoje = hojeTxt();
+  if (!ouvindoVisibilidade) { document.addEventListener('visibilitychange', aoVoltarParaTela); ouvindoVisibilidade = true; }
   // Atualiza a cada 60 s só com a tela do mapa aberta e visível (e só o dia de hoje muda).
   M.relogio = setInterval(() => {
     if (!document.getElementById('mapa-l')) { pararMapa(); return; }
-    if (document.visibilityState === 'visible' && M.data === hojeTxt() && !M.carregando) carregar(true);
-  }, 60000);
+    if (document.visibilityState !== 'visible') return; // aba oculta: não busca
+    if (M.diaDeHoje !== hojeTxt()) { aoVoltarParaTela(); return; }
+    if (M.data === hojeTxt() && !M.carregando) carregar(true);
+  }, INTERVALO_MS);
 }
 
 /** Posição na rota numa hora (interpola entre os dois pontos vizinhos). */
@@ -233,11 +246,12 @@ function desenharCamadas() {
       if (!a || !z || (Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6)) continue; // sem ponto antes (começo do dia): só na lista
       const linha = Lf.polyline([a, z], { color: '#E5533D', weight: 5, dashArray: '10 8', opacity: 1 }).addTo(M.grupoSel);
       // etiqueta acima do tracejado (não por cima dele)
-      linha.bindTooltip(textoBuraco(b), { permanent: true, direction: 'top', offset: [0, -12], className: 'tt-buraco' });
+      // C2: o Leaflet põe o texto do tooltip como HTML; o motivo vem do aparelho (texto livre): sempre escapar.
+      linha.bindTooltip(esc(textoBuraco(b)), { permanent: true, direction: 'top', offset: [0, -12], className: 'tt-buraco' });
     }
     if (pts.length) {
       Lf.circleMarker(pts[0], { radius: 6, color: '#0F3D2E', weight: 3, fillColor: '#fff', fillOpacity: 1 })
-        .bindTooltip(`início ${hh(rota[0].em)}`, { direction: 'top' }).addTo(M.grupoSel);
+        .bindTooltip(esc(`início ${hh(rota[0].em)}`), { direction: 'top' }).addTo(M.grupoSel);
     }
     for (const a of v.leads_anotados || []) {
       if (a.lat == null || a.lng == null) continue;
@@ -279,7 +293,7 @@ export function atualizarMapa() {
   const sub = document.querySelector('.lid .top .sub');
   if (sub && M.r && M.r.servidor_em) {
     const d = data(M.data) || new Date();
-    sub.textContent = `${diaLongo(d)} · rota desde que o app ligou · atualizado ${hora(data(M.r.servidor_em))}${M.data === hojeTxt() ? ' · atualiza a cada 1 min' : ''}`;
+    sub.textContent = `${diaLongo(d)} · rota desde que o app ligou · atualizado ${hora(data(M.r.servidor_em))}${M.data === hojeTxt() ? ' · atualiza a cada 2 min' : ''}`;
   }
   desenharCamadas();
 }
@@ -287,8 +301,11 @@ export function atualizarMapa() {
 export async function carregar(silencioso = false) {
   if (!api) return;
   M.carregando = true;
+  ultimaCarga = Date.now();
   if (!silencioso) { M.erro = ''; atualizarMapa(); }
+  const pedidoData = M.data;
   const r = await api('lider_mapa', { data: M.data });
+  if (pedidoData !== M.data) { M.carregando = false; return; } // trocou o dia no meio: vale a busca nova
   M.carregando = false;
   if (r && r.ok) {
     M.r = r; M.erro = '';
@@ -309,7 +326,9 @@ export function selecionarMapa(chave) {
 
 export function trocarDataMapa(d) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d)) return;
-  M.data = d; M.r = null; M.ajusteFeito = '';
+  M.data = d; M.r = null; M.ajusteFeito = ''; M.diaDeHoje = hojeTxt();
+  const campo = document.getElementById('l-data-mapa');
+  if (campo) { campo.value = d; campo.max = hojeTxt(); }
   atualizarMapa();
   carregar();
 }

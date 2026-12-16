@@ -2,7 +2,7 @@
 // - Guarda o app no aparelho (cache com a versão no nome; ao trocar a versão, apaga os caches antigos).
 // - Chamadas à API (POST /api ou o Apps Script) vão SEMPRE pela rede: nunca entram no cache.
 // - Ao mudar qualquer arquivo do app, mudar CACHE aqui e VERSAO no config.js.
-const CACHE = 'cdt-externo-v0.5.0';
+const CACHE = 'cdt-externo-v0.5.1';
 const ARQUIVOS = [
   './', 'index.html', 'app.css', 'app.js', 'estado.js', 'telas.js', 'api.js', 'db.js', 'util.js', 'icones.js',
   'config.js', 'demo.js', 'lider.js', 'lider-demo.js', 'lider.css', 'ruas.js', 'endereco.js', 'ruas.json', 'manifest.webmanifest', 'icone.svg', 'icone-192.png', 'icone-512.png',
@@ -13,7 +13,9 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  // cache: 'reload' = busca no servidor, sem passar pelo cache HTTP do navegador (o GitHub Pages manda max-age=600):
+  // sem isso, publicar duas versões em menos de 10 min podia guardar um arquivo velho dentro do cache novo.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
