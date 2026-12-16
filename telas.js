@@ -3,7 +3,8 @@
 import { ic } from './icones.js';
 import { htmlEndereco } from './endereco.js';
 import { cepBonito } from './ruas.js';
-import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, vendasAguardando, ehLider, MEIOS, TEMPS } from './estado.js';
+import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, vendasAguardando, ehLider, linkCadastro, MEIOS, TEMPS, TIPOS_VENDA, ruasDoDia } from './estado.js';
+import { cartaoRuasPerto } from './portas-tela.js';
 import { VERSAO, VIDA_UTIL_DIAS, AVISO_VENDEDOR_DIA } from './config.js';
 import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, amanhaDe, quandoCurto, quandoHistorico, telefoneBonito, plural, nomeDia, mascararTelefone } from './util.js';
 
@@ -29,11 +30,21 @@ export function tagSync() {
   return `<a href="#eu" id="tag-sync" aria-label="Situação do envio">${html}</a>`;
 }
 
-function tabbar(aba) {
+/** 14.5: botão do link oficial (abre fora do app) ou o aviso para pedir o link ao líder. */
+export function botaoCadastro(estilo = 'b-out') {
+  return linkCadastro()
+    ? `<button type="button" class="btn ${estilo} btn-p" data-acao="cadastrar">${ic('external-link')} Cadastrar agora</button>`
+    : '<div class="aviso-link">Peça ao líder o seu link oficial</div>';
+}
+
+export function tabbar(aba) {
   const item = (id, icone, txt) => `<a href="#${id}" class="${aba === id ? 'on' : ''}" ${aba === id ? 'aria-current="page"' : ''}>${ic(icone)}${txt}</a>`;
   // + abre a escolha Anotar lead · Registrar venda (13.4). Líder que vende: a última aba volta ao sistema do líder.
   const fim = ehLider() ? `<a href="#lider/hoje">${ic('layout-dashboard')}Líder</a>` : item('eu', 'user', 'Eu');
-  return `<nav class="tab" aria-label="Abas">${item('dia', 'calendar-event', 'Meu dia')}${item('carteira', 'address-book', 'Carteira')}<button type="button" class="fab" data-acao="mais" aria-label="Anotar lead ou registrar venda" aria-haspopup="dialog">${ic('plus')}</button>${fim}</nav>`;
+  // v0.6: Ruas do dia (14.11 item 6, ao lado da carteira, com o número de ruas de hoje) e Ruas perto (portas perto, 14.2)
+  const nRd = ruasDoDia().length;
+  const rd = `<a href="#ruas-dia" class="${aba === 'ruas-dia' ? 'on' : ''}" ${aba === 'ruas-dia' ? 'aria-current="page"' : ''} aria-label="Ruas do dia${nRd ? `: ${nRd} ${nRd === 1 ? 'rua' : 'ruas'} hoje` : ''}"><span class="tab-ic">${ic('road')}${nRd ? `<em>${nRd}</em>` : ''}</span>Ruas do dia</a>`;
+  return `<nav class="tab t6" aria-label="Abas">${item('dia', 'calendar-event', 'Meu dia')}${item('carteira', 'address-book', 'Carteira')}${rd}<button type="button" class="fab" data-acao="mais" aria-label="Anotar lead ou registrar venda" aria-haspopup="dialog">${ic('plus')}</button>${item('portas', 'door', 'Ruas perto')}${fim}</nav>`;
 }
 
 function cardVendas({ comFaltam = true } = {}) {
@@ -141,6 +152,7 @@ export function telaDia() {
 <div id="cartao-rota"></div>
 ${cardVendas()}
 <div class="row" style="gap:10px;margin-top:12px"><a href="#anotar" class="btn b-dark btn-p flex1">${ic('user-plus')} Anotar lead</a><a href="#venda" class="btn b-lime btn-p flex1">${ic('trophy')} Registrar venda</a></div>
+${cartaoRuasPerto()}
 <div id="rascunhos"></div>
 ${avisos.length ? `<div class="lbl">Avisos</div><div class="card">${avisos.map((a) => {
     const [nome, cor] = iconeAviso[a.tipo] || ['bell', '#0F6B45'];
@@ -322,10 +334,11 @@ ${avatar(l, 'style="width:64px;height:64px;border-radius:20px;font-size:22px;mar
 <div style="font-size:22px;font-weight:700;margin-top:10px">${esc(l.nome)}</div>
 <div class="sub">${esc(local)}</div>
 <div class="sub" style="margin-top:2px">${esc(telefoneBonito(l.telefone))}${l.cpf_mascarado ? ` · CPF ${esc(l.cpf_mascarado)}` : ''}</div>
-<div style="margin-top:8px">${tagTemp(l.temperatura)}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou contato</span>'}${l._pend ? `<span class="tag t-n">${ic('clock')} ${l._pend} na fila</span>` : ''}</div>
+<div style="margin-top:8px">${tagTemp(l.temperatura)}${l.origem === 'porta' ? `<span class="tag tag-ouro">porta do CTN${l.matricula_ctn ? ` · ${esc(l.matricula_ctn)}` : ''}</span>` : l.origem === 'indicacao' ? '<span class="tag t-f">indicação</span>' : ''}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou contato</span>'}${l._pend ? `<span class="tag t-n">${ic('clock')} ${l._pend} na fila</span>` : ''}</div>
 ${aberto ? `<div class="row" style="margin-top:14px;gap:10px"><button type="button" class="btn b-dark btn-p flex1" data-acao="visita" data-id="${id}">${ic('clipboard-check')} Registrar visita</button><button type="button" class="btn b-lime btn-p flex1" data-acao="venda" data-id="${id}">${ic('trophy')} Venda</button></div>` : ''}
-<div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(l.telefone)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(l.telefone)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div></div>
-${l.status === 'venda' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#F3FBD9"><div class="row" style="gap:10px"><span style="font-size:24px;color:#4E6B00">${ic('trophy')}</span><div><b style="font-size:15px">Venda lançada · aguardando CTN</b><div class="sub" style="margin:2px 0 0">${vendaEm ? `${esc(quandoHistorico(vendaEm))} · ` : ''}${l.matricula ? `matrícula ${esc(l.matricula)} · ` : ''}só conta quando aparecer no CTN.</div></div></div></div>` : ''}
+<div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(l.telefone)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(l.telefone)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div>
+${aberto ? `<div style="margin-top:10px">${botaoCadastro()}</div>` : ''}</div>
+${l.status === 'venda' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#F3FBD9"><div class="row" style="gap:10px"><span style="font-size:24px;color:#4E6B00">${ic('trophy')}</span><div><b style="font-size:15px">Venda lançada${l.tipo_venda === 'migracao' ? ' (migração)' : ''} · aguardando CTN</b><div class="sub" style="margin:2px 0 0">${vendaEm ? `${esc(quandoHistorico(vendaEm))} · ` : ''}${l.matricula ? `matrícula ${esc(l.matricula)} · ` : ''}só conta quando aparecer no CTN.</div></div></div></div>` : ''}
 ${l.status === 'venda_confirmada' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#E4F3E8"><b style="font-size:15px;color:#14532D">${ic('circle-check')} Venda confirmada no CTN</b></div>` : ''}
 ${aberto ? `<div class="card" style="margin-top:12px;padding:12px 16px"><div class="row entre"><div><b style="font-size:14px">Retorno</b><div class="sub" style="margin:2px 0 0">${ret ? `${esc(quandoCurto(l.voltar_em))} · ${esc((MEIOS[l.voltar_tipo] || '').toLowerCase())}` : 'Nenhum marcado'}</div></div><button type="button" class="btn btn-p b-out" style="width:auto" data-acao="agendar" data-id="${id}">${ic('calendar')} ${ret ? 'Mudar' : 'Marcar'}</button></div></div>
 <div class="card" style="margin-top:10px;padding:14px 16px">
@@ -377,6 +390,9 @@ export function telaVenda(f) {
 ${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusada: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve de novo.</div>` : ''}
 ${cli}
 <form id="form-venda" novalidate autocomplete="off">
+<div class="lbl">Tipo</div>
+<div class="seg" role="group" aria-label="Tipo da venda">${Object.entries(TIPOS_VENDA).map(([k, t]) => `<button type="button" data-acao="tipo-venda" data-v="${k}" aria-pressed="${(f.tipoVenda || 'nova') === k}">${ic(k === 'nova' ? 'user-plus' : 'arrows-exchange')} ${t}</button>`).join('')}</div>
+<div class="card cadastro-venda"><span class="flex1">Cadastro do cliente no site oficial</span>${botaoCadastro('b-dark')}</div>
 ${campo('v-nome', 'Nome do cliente', f.nome, 'type="text" autocapitalize="words" placeholder="Nome completo"')}
 ${campo('v-tel', 'Telefone', f.telefoneMascara, 'type="tel" inputmode="numeric" placeholder="(11) 9____-____" aria-describedby="v-tel-ajuda"')}
 <div id="v-tel-ajuda" class="ajuda" role="status"></div>
@@ -462,6 +478,8 @@ ${rodapeDemo()}
 function rotuloEvento(ev) {
   const l = carteira().find((x) => x.lead_id === ev.lead_id);
   const nome = l ? l.nome : (ev.nome || 'lead');
-  const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção', venda: 'Venda' }[ev.tipo] || ev.tipo;
+  const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção', venda: 'Venda', porta: 'Porta batida', rua_concluida: 'Rua concluída', rua_reaberta: 'Rua reaberta' }[ev.tipo] || ev.tipo;
+  if (ev.tipo === 'porta' && !l) return `${t} · nº ${ev.numero || ''}${ev.m ? ` · ${ev.m}` : ''}`;
+  if (ev.tipo === 'rua_concluida' || ev.tipo === 'rua_reaberta') return t;
   return `${t} · ${nome}`;
 }

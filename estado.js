@@ -6,7 +6,7 @@
 import { chamar as chamarRede, codigoErro, mensagemErro } from './api.js';
 import { criarBancoIDB, criarBancoMemoria } from './db.js';
 import { LOTE_MAX, TETO_ATIVOS, VIDA_UTIL_DIAS, META_SEMANA_PADRAO } from './config.js';
-import { uuid, isoLocal, somarDiasUteis, quandoCurto, cpfMascarado } from './util.js';
+import { uuid, isoLocal, somarDiasUteis, quandoCurto, cpfMascarado, normalizarTelefone, telefoneValido } from './util.js';
 
 export const E = {
   db: null,
@@ -29,6 +29,7 @@ export const E = {
   plataforma: '',        // 'apk' dentro do APK (o servidor separa APK de navegador no login/sync)
   trocas: {},            // lead_id do aparelho -> lead_id final do servidor (mesclado/duplicado)
   persistido: null,      // navigator.storage.persist(): true = o Chrome não apaga a fila; false = pode apagar
+  ruasDoDia: null,       // v0.6 (14.11 item 6): {data:'AAAA-MM-DD', lista:[{r, rua, bairro, progresso}]} que o líder mandou para hoje
   chamar: null,          // só nos testes: troca a chamada de rede
 };
 
@@ -53,6 +54,13 @@ export const MOTIVOS_PERDA = [
   'Já tem convênio', 'Outro (descrever)',
 ];
 export const MOTIVO_OUTRO = 'Outro (descrever)';
+/** 14.7: tipo da venda (evento venda.tipo_venda). Migração conta como venda e aparece separada. */
+export const TIPOS_VENDA = { nova: 'Nova', migracao: 'Migração' };
+export const normTipoVenda = (t) => (t === 'migracao' ? 'migracao' : 'nova');
+/** 14.6: relação de quem indicou com a pessoa indicada. */
+export const RELACOES = ['Vizinho', 'Parente', 'Amigo', 'Colega de trabalho', 'Outro'];
+/** 14.3: resultado da batida de porta, para o histórico. */
+const TEXTO_PORTA = { ninguem: 'Ninguém atendeu', sem_interesse: 'Não tem interesse', conversou: 'Conversou', ja_filiado: 'Já é filiado', nao_existe: 'Número não existe' };
 const TEXTO_RECUSA = {
   telefone_invalido: 'Telefone inválido',
   sem_lead_id: 'Venda sem identificação do cliente',
@@ -64,6 +72,8 @@ const TEXTO_RECUSA = {
   lead_ja_encerrado: 'Este cliente já foi encerrado ou confirmado',
   lead_de_outro: 'Este lead é de outro vendedor',
   lead_nao_existe: 'Este lead não existe no servidor',
+  resultado_invalido: 'Resultado da batida inválido',
+  rua_invalida: 'Rua inválida',
 };
 export const textoRecusa = (m) => TEXTO_RECUSA[m] || (m ? String(m).replace(/_/g, ' ') : 'Recusado pelo servidor');
 
@@ -94,7 +104,23 @@ export async function iniciar({ demo = false, dadosDemo = null, db = null, chama
   E.ultimaChave = (await E.db.get('ultima_chave')) || '';
   E.precisaSenha = !!(await E.db.get('precisa_senha'));
   E.trocas = (await E.db.get('trocas_lead')) || {};
+  E.ruasDoDia = ruasDeHoje(await E.db.get('ruas_do_dia'));
   E.fila = await E.db.filaTodos();
+  mudou();
+}
+
+// ---------- Ruas do dia (14.11 item 6) ----------
+const hojeTxt = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Só vale no dia em que chegou: de ontem não aparece. (Guarda só a lista das ruas, nunca as portas.) */
+function ruasDeHoje(x, agora = new Date()) { return x && x.data === hojeTxt(agora) && Array.isArray(x.lista) ? x : null; }
+/** Ruas do dia que o líder mandou (lista vazia = nenhuma hoje). */
+export const ruasDoDia = (agora = new Date()) => (ruasDeHoje(E.ruasDoDia, agora) || { lista: [] }).lista;
+/** Guarda o `ruas_do_dia` que veio no login/sync (ou da tela). undefined = o servidor não mandou: fica como está. */
+export async function guardarRuasDoDia(lista, agora = new Date()) {
+  if (!Array.isArray(lista)) return;
+  const limpa = lista.filter((x) => x && Number.isInteger(Number(x.r))).map((x) => ({ r: Number(x.r), rua: String(x.rua || ''), bairro: String(x.bairro || ''), progresso: { ...(x.progresso || {}) } }));
+  E.ruasDoDia = { data: hojeTxt(agora), lista: limpa };
+  if (E.db) await E.db.set('ruas_do_dia', E.ruasDoDia);
   mudou();
 }
 
@@ -124,14 +150,17 @@ export const pendentes = () => E.fila.filter((e) => e._status !== 'recusado');
 export const recusados = () => E.fila.filter((e) => e._status === 'recusado');
 
 // ---------- carteira = servidor + fila ----------
-function textoEvento(ev) {
+export function textoEvento(ev) {
   switch (ev.tipo) {
     case 'lead_novo': return 'Lead anotado';
     case 'contato': return `${MEIOS[ev.meio] || 'Contato'} · ${ev.falou ? 'com contato' : 'sem contato'}${ev.obs ? ` · ${ev.obs}` : ''}`;
     case 'cheguei': return 'Chegada no endereço';
     case 'agendar': return `Retorno marcado: ${quandoCurto(ev.voltar_em)} · ${(MEIOS[ev.voltar_tipo] || '').toLowerCase()}`;
     case 'temperatura': return `Temperatura: ${TEMPS[ev.temperatura] || ev.temperatura}`;
-    case 'venda': return `Venda lançada · aguardando CTN${ev.matricula ? ` · matrícula ${ev.matricula}` : ''}`;
+    case 'venda': return `Venda lançada${ev.tipo_venda === 'migracao' ? ' (migração)' : ''} · aguardando CTN${ev.matricula ? ` · matrícula ${ev.matricula}` : ''}`;
+    case 'porta': return `Porta batida · ${TEXTO_PORTA[ev.resultado] || ev.resultado}${ev.numero ? ` · nº ${ev.numero}` : ''}`;
+    case 'rua_concluida': return 'Rua concluída';
+    case 'rua_reaberta': return 'Rua reaberta';
     case 'desfecho':
       if (ev.desfecho === 'fechou' || ev.desfecho === 'venda') return 'Venda lançada · aguardando CTN';
       if (ev.desfecho === 'perdido') return `Perdido · ${ev.motivo_perda === MOTIVO_OUTRO ? ev.motivo_texto : ev.motivo_perda}`;
@@ -151,6 +180,8 @@ function leadDoEvento(ev) {
     vence_em: isoLocal(somarDiasUteis(agora, VIDA_UTIL_DIAS)), dias_para_vencer: VIDA_UTIL_DIAS,
     cpf_mascarado: ev.cpf ? cpfMascarado(ev.cpf) : '', autorizou_contato: ev.tipo === 'venda' ? true : !!ev.autorizou_contato,
     criado_em: ev.em, dependentes: ev.dependentes ?? '', necessidade: ev.necessidade || '', historico: [],
+    origem: ev.origem || 'rua', matricula_ctn: ev.matricula_ctn || '', indicado_por: ev.indicado_por || '',
+    tipo_venda: ev.tipo === 'venda' ? normTipoVenda(ev.tipo_venda) : '',
   };
 }
 
@@ -164,6 +195,7 @@ function aplicar(l, ev) {
     case 'venda': {
       // 13.5: lead da carteira vira 'venda' com os dados que vieram; o telefone fica o do lead.
       l.status = 'venda'; l.voltar_em = null; l.voltar_tipo = null; l.venda_em = `${ev.data_venda}T${ev.hora_venda}`;
+      l.tipo_venda = normTipoVenda(ev.tipo_venda);
       for (const k of ['nome', 'email', 'matricula', 'observacao', 'endereco', 'bairro', 'cep', 'numero', 'lat', 'lng', 'local_origem']) {
         if (ev[k] !== undefined && ev[k] !== '') l[k] = ev[k];
       }
@@ -221,6 +253,14 @@ export function carteira() {
 export const lead = (id) => { const c = carteira(); return c.find((l) => l.lead_id === id) || (E.trocas[id] ? c.find((l) => l.lead_id === idFinal(id)) : null) || null; };
 export const ativos = () => carteira().filter((l) => (l.status === 'ativo' || l.status === 'conflito') && !l._recusado);
 export const teto = () => Number(E.resumo.teto) || TETO_ATIVOS;
+/** 14.5: link de cadastro OFICIAL do vendedor (vem no login/sync). Vazio = o app esconde o botão. Só https. */
+export const linkCadastro = () => { const u = String(E.sessao?.link_cadastro || '').trim(); return /^https:\/\/[^\s]+$/i.test(u) ? u : ''; };
+/** link_cadastro da resposta do servidor (no topo, no vendedor ou no líder). undefined = o servidor não mandou. */
+export function linkDaResposta(resp) {
+  if (!resp || typeof resp !== 'object') return undefined;
+  for (const x of [resp, resp.vendedor, resp.lider]) if (x && typeof x === 'object' && x.link_cadastro !== undefined) return String(x.link_cadastro || '');
+  return undefined;
+}
 export const metaSemana = () => Number(E.resumo.meta_semana) || Number(E.sessao?.vendedor?.meta_semana) || META_SEMANA_PADRAO;
 
 // ---------- registrar ações (sempre na fila primeiro) ----------
@@ -327,13 +367,14 @@ export async function entrar(chave, senha) {
   if (E.plataforma) pedido.plataforma = E.plataforma;
   const resp = await chamar('login', pedido);
   if (!resp.ok) return resp;
-  E.sessao = { token: resp.token, expira_em: resp.expira_em, vendedor: resp.vendedor || { chave: vendedor }, ...horarioRota(resp) };
+  E.sessao = { token: resp.token, expira_em: resp.expira_em, vendedor: resp.vendedor || { chave: vendedor }, ...horarioRota(resp), link_cadastro: linkDaResposta(resp) || '' };
   E.precisaSenha = false;
   E.ultimaChave = vendedor;
   await E.db.set('sessao', E.sessao);
   await E.db.set('precisa_senha', false);
   await E.db.set('ultima_chave', vendedor);
   await E.db.set('dono_fila', vendedor);
+  if (Array.isArray(resp.ruas_do_dia)) await guardarRuasDoDia(resp.ruas_do_dia);
   mudou();
   sincronizar('login');
   return resp;
@@ -379,6 +420,7 @@ export async function usarSessaoLider(sl) {
   E.sessao = {
     token: sl.token, expira_em: sl.expira_em, papel: 'lider',
     vendedor: { chave, nome: sl.lider.nome || chave, unidade: sl.lider.unidade || '', meta_semana: 0 },
+    link_cadastro: String(sl.lider.link_cadastro || ''),
   };
   if (E.demo) {
     // demonstração: mantém a carteira fictícia
@@ -412,7 +454,7 @@ export async function sair() {
   // I13: o Sair apaga também a sessão de líder guardada neste aparelho (líder que entrou para ajudar e esqueceu).
   await E.db.limparConta(['aparelho_id', 'ultima_chave']);
   recentes.clear();
-  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {} });
+  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {}, ruasDoDia: null });
   try { window.dispatchEvent(new CustomEvent('cdt-sair')); } catch (_) { /* sem janela (teste) */ }
   mudou();
   return true;
@@ -427,6 +469,40 @@ export async function checarTelefone(telefone) {
     return null;
   }
   return resp; // {situacao, lead_id?}
+}
+
+/**
+ * v0.6: chamada online com a sessão do vendedor (portas_perto, portas_cpf). Não passa pela fila: precisa de sinal.
+ * Sessão vencida → pede a senha de novo (a fila continua guardada).
+ */
+export async function chamarServidor(acao, dados = {}, opcoes = {}) {
+  if (!E.sessao) return { ok: false, erro: { codigo: 'sem_sessao', mensagem: 'Entre na sua conta primeiro.' } };
+  if (E.precisaSenha) return { ok: false, erro: { codigo: 'token_expirado', mensagem: 'Sua sessão venceu. Digite a senha de novo.' } };
+  if (!online()) return { ok: false, erro: { codigo: 'sem_rede', mensagem: 'Sem internet agora. Esta tela precisa de sinal.' } };
+  const pedido = { token: E.sessao.token, ...dados };
+  if (E.plataforma) pedido.plataforma = E.plataforma;
+  const resp = await chamar(acao, pedido, opcoes);
+  if (!resp.ok && codigoErro(resp) === 'token_expirado') await pedirSenha();
+  return resp;
+}
+
+/**
+ * 14.6 Indicação na hora: lead novo com origem 'indicacao', indicado_por = lead de quem indicou, temperatura morno,
+ * na carteira do mesmo vendedor. Endereço opcional (campos de endereço já prontos). Devolve {campos} ou {erro, foco}.
+ */
+export function montarIndicacao({ nome = '', telefone = '', relacao = '', indicadoPor = '', canal = '', endereco = null } = {}) {
+  const tel = normalizarTelefone(telefone);
+  if (!String(nome).trim()) return { erro: 'Falta o nome de quem foi indicado.', foco: '#in-nome' };
+  if (!telefoneValido(tel)) return { erro: 'Telefone inválido: precisa de DDD + 9 + 8 números (celular; fixo não é aceito).', foco: '#in-tel' };
+  if (relacao && !RELACOES.includes(relacao)) return { erro: 'Escolha a relação.' };
+  const campos = {
+    lead_id: uuid(), telefone: tel, nome: String(nome).trim(), temperatura: 'morno', autorizou_contato: false,
+    canal: canal || 'Externo (rua)', origem: 'indicacao',
+  };
+  if (indicadoPor) campos.indicado_por = indicadoPor;
+  if (relacao) campos.relacao = relacao;
+  if (endereco) for (const [k, v] of Object.entries(endereco)) if (v !== '' && v != null) campos[k] = v;
+  return { campos };
 }
 
 async function pedirSenha() {
@@ -467,6 +543,9 @@ export async function sincronizar(origem = '') {
       if (Array.isArray(resp.carteira)) { E.carteiraServidor = resp.carteira; await E.db.set('carteira', resp.carteira); }
       if (resp.resumo) { E.resumo = resp.resumo; await E.db.set('resumo', resp.resumo); }
       if (Array.isArray(resp.avisos)) { E.avisos = resp.avisos; await E.db.set('avisos', resp.avisos); }
+      if (Array.isArray(resp.ruas_do_dia)) await guardarRuasDoDia(resp.ruas_do_dia);
+      const lk = linkDaResposta(resp);
+      if (lk !== undefined && E.sessao && lk !== (E.sessao.link_cadastro || '')) { E.sessao.link_cadastro = lk; await E.db.set('sessao', E.sessao); }
       if (resp.rota && E.sessao) {
         const novo = horarioRota(resp);
         const chaves = ['inicio', 'fim', 'dias_sem_rota'];

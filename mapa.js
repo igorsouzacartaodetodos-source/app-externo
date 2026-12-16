@@ -116,7 +116,7 @@ ${num(v.hora_mexida) ? `<div class="banner" style="background:#FFF0D2;color:#5A3
 
 // ---------- Leaflet ----------
 let carregandoLeaflet = null;
-function carregarLeaflet() {
+export function carregarLeaflet() {
   if (window.L && window.L.map) return Promise.resolve(window.L);
   if (!carregandoLeaflet) {
     carregandoLeaflet = new Promise((ok, falha) => {

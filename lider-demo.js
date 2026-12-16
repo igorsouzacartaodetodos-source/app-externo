@@ -30,11 +30,12 @@ function periodoDe(periodo, dataStr) {
   return { inicio: dataTxt(ini), fim: dataTxt(fim), dias_uteis: du, dias_uteis_passados: dp, ref };
 }
 
+// v0.6 (14.5, 14.7): meta mensal e link oficial fictício (exemplo.com.br); o Léo ainda sem link (mostra o aviso).
 const VEND = [
-  { chave: 'TG81', nome: 'Bruno', ativo: true },
-  { chave: 'TG82', nome: 'Tânia', ativo: true },
-  { chave: 'TG83', nome: 'Léo', ativo: true },
-  { chave: 'L90', nome: 'Líder Demonstração (líder)', ativo: true, e_lider: true }, // 13.3: líder que vende, sem meta
+  { chave: 'TG81', nome: 'Bruno', ativo: true, meta_mes: 30, link_cadastro: 'https://exemplo.com.br/cadastro?idpv=000081' },
+  { chave: 'TG82', nome: 'Tânia', ativo: true, meta_mes: 30, link_cadastro: 'https://exemplo.com.br/cadastro?idpv=000082' },
+  { chave: 'TG83', nome: 'Léo', ativo: true, meta_mes: 30, link_cadastro: '' },
+  { chave: 'L90', nome: 'Líder Demonstração (líder)', ativo: true, e_lider: true, meta_mes: 0, link_cadastro: 'https://exemplo.com.br/cadastro?idpv=000090' }, // 13.3: líder que vende, sem meta
 ];
 // leads_novos, contatos, com conversa, visitas conferidas, vendas lançadas, vendas confirmadas, perdidos, encerrados
 const POR_PERIODO = {
@@ -50,6 +51,10 @@ const FIXOS = [
   { carteira_ativa: 4, vence_em_3_dias: 0, sem_contato_5_dias: 0, conflitos: 0, retornos_hoje: 1, retornos_atrasados: 0, vendas_semana: 1, min_sync: 40, meta: 0 },
 ];
 const VENDAS_MES = [19, 15, 11, 2];
+// 14.7: das vendas confirmadas do mês, quantas são migração (já estão dentro de VENDAS_MES); 14.6: indicações.
+const MIGRACOES_MES = [2, 1, 1, 0];
+const INDICACOES_MES = [4, 2, 1, 0];
+const VENDAS_INDICACAO_MES = [1, 1, 0, 0];
 
 let estado = null;
 
@@ -89,6 +94,8 @@ function criar() {
         { em: diasAtras(12 - (i % 6), 9, 30), tipo: 'lead_novo', texto: 'Lead anotado na porta' },
       ],
     };
+    if (i === 9) l.tipo_venda = 'migracao';
+    if (i === 6) l.origem = 'porta';
     if (st === 'conflito') l.historico.unshift({ em: diasAtras(1, 11, 5), tipo: 'conflito', texto: 'Mesmo telefone anotado por Tânia (TG82)' });
     return l;
   });
@@ -100,8 +107,56 @@ function criar() {
     { alerta_id: 'demo-a5', criado_em: diasAtras(3, 14, 40), tipo: 'Check-in fora do endereço', gravidade: 'media', vendedor: 'TG81', lead_id: 'demo-lider-4', texto: 'Cheguei a 420 m do endereço marcado.', status: 'resolvido', resolvido_em: diasAtras(2, 9, 10), resolvido_por: 'L90', nota: 'Endereço estava errado; corrigido.' },
     { alerta_id: 'demo-a6', criado_em: diasAtras(4, 7, 0), tipo: 'Carteira acima do teto', gravidade: 'media', vendedor: 'TG83', lead_id: '', texto: 'Léo passou de 30 leads ativos.', status: 'resolvido', resolvido_em: diasAtras(3, 16, 0), resolvido_por: 'L90', nota: 'Transferidos 3 leads para a Tânia.' },
   ];
-  return { leads, alertas };
+  // 14.7: uma falta já lançada (Tânia, 4 dias úteis atrás)
+  const faltas = [{ vendedor: 'TG82', data: diasAtras(4).slice(0, 10), obs: 'Consulta médica', lider: 'L90', em: diasAtras(4, 8, 5) }];
+  return { leads, alertas, faltas };
 }
+
+// ---------- 14.7 Painel do mês ----------
+const r1 = (x) => Math.round(x * 10) / 10;
+function diasUteisDoMes(mes) {
+  const [a, m] = mes.inicio.split('-').map(Number);
+  const out = [];
+  for (const x = new Date(a, m - 1, 1); x.getMonth() === m - 1; x.setDate(x.getDate() + 1)) if (util(x)) out.push(dataTxt(x));
+  return out;
+}
+/** Campos do mês por vendedor (contrato 14.7). As somas da equipe fecham com os vendedores. */
+function camposMes(vendedores, data) {
+  const mes = periodoDe('mes', data);
+  const du = mes.dias_uteis; const dp = mes.dias_uteis_passados;
+  const dias = diasUteisDoMes(mes);
+  const passados = dias.slice(0, dp);
+  const producao = dias.slice(0, dp).map((d) => ({ data: d, total: 0, por_vendedor: {} }));
+  vendedores.forEach((o, i) => {
+    const v = VEND[i];
+    const faltasV = estado.faltas.filter((f) => f.vendedor === v.chave && f.data >= mes.inicio && f.data <= mes.fim);
+    const diasFalta = new Set(faltasV.map((f) => f.data));
+    const vendas = VENDAS_MES[i];
+    const meta = num0(v.meta_mes);
+    const trab = Math.max(0, passados.filter((d) => !diasFalta.has(d)).length);
+    const ref = du ? r1((meta * dp) / du) : 0;
+    const faltam = Math.max(0, meta - vendas);
+    const media = trab ? vendas / trab : 0;
+    Object.assign(o, {
+      meta_mes: meta, vendas_mes: vendas, atingimento: meta ? r1((vendas / meta) * 100) : null, referencia_ate_hoje: meta ? ref : null,
+      situacao: meta ? (vendas >= ref ? 'acima' : vendas >= 0.85 * ref ? 'no_ritmo' : 'abaixo') : null,
+      faltam, ritmo_necessario: meta && du - dp > 0 ? r1(faltam / (du - dp)) : null, media_dia: r1(media), dias_trabalhados: trab,
+      faltas: faltasV.length, projecao: Math.round(media * Math.max(0, du - faltasV.length)),
+      lancadas_aguardando_ctn: estado.leads.filter((l) => l.status === 'venda' && l.vendedor === v.chave).length,
+      migracoes: MIGRACOES_MES[i], indicacoes: INDICACOES_MES[i], vendas_de_indicacao: VENDAS_INDICACAO_MES[i],
+    });
+    // produção diária: as vendas do vendedor espalhadas nos dias trabalhados (soma = vendas do mês)
+    const diasV = producao.filter((p) => !diasFalta.has(p.data));
+    for (let k = 0; k < vendas && diasV.length; k++) {
+      const p = diasV[(k * 7 + i * 3) % diasV.length];
+      p.por_vendedor[v.chave] = (p.por_vendedor[v.chave] || 0) + 1; p.total++;
+    }
+  });
+  const ranking = vendedores.map((o, i) => ({ chave: o.chave, nome: o.nome, vendas: o.vendas_mes, migracoes: o.migracoes, i }))
+    .sort((a, b) => b.vendas - a.vendas || a.i - b.i).map(({ i, ...x }, k) => ({ pos: k + 1, ...x }));
+  return { mes, producao, ranking };
+}
+const num0 = (v) => Number(v) || 0;
 
 function painel(periodo = 'dia', data) {
   const per = periodoDe(periodo, data);
@@ -116,8 +171,10 @@ function painel(periodo = 'dia', data) {
       ultimo_sync_em: minAtras(f.min_sync), meta_semana: f.meta, vendas_semana: f.vendas_semana, faltam_semana: Math.max(0, f.meta - f.vendas_semana),
     });
     o.fechou_declarado = o.vendas_lancadas; // nome antigo, mesmo número
+    o.meta_mes = v.meta_mes; o.link_cadastro = v.link_cadastro;
     return o;
   });
+  const m6 = periodo === 'mes' ? camposMes(vendedores, data) : null;
   const equipe = {};
   for (const c of [...CAMPOS, 'fechou_declarado', 'carteira_ativa', 'teto', 'vence_em_3_dias', 'sem_contato_5_dias', 'conflitos', 'retornos_hoje', 'retornos_atrasados', 'meta_semana', 'vendas_semana', 'faltam_semana']) {
     equipe[c] = vendedores.reduce((s, v) => s + v[c], 0);
@@ -127,10 +184,22 @@ function painel(periodo = 'dia', data) {
   const mes = periodoDe('mes', data);
   equipe.vendas_mes = VENDAS_MES.reduce((a, b) => a + b, 0);
   equipe.projecao_mes = mes.dias_uteis_passados ? Math.round((equipe.vendas_mes / mes.dias_uteis_passados) * mes.dias_uteis) : null;
-  equipe.meta_mes = Math.round(equipe.meta_semana * (mes.dias_uteis / 5));
+  equipe.meta_mes = VEND.reduce((s, v) => s + num0(v.meta_mes), 0); // 14.7: soma das metas mensais
+  if (m6) {
+    for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
+    const du = mes.dias_uteis; const dp = mes.dias_uteis_passados;
+    const ref = du ? r1((equipe.meta_mes * dp) / du) : 0;
+    Object.assign(equipe, {
+      atingimento: equipe.meta_mes ? r1((equipe.vendas_mes / equipe.meta_mes) * 100) : null, referencia_ate_hoje: ref,
+      situacao: equipe.vendas_mes >= ref ? 'acima' : equipe.vendas_mes >= 0.85 * ref ? 'no_ritmo' : 'abaixo',
+      faltam: Math.max(0, equipe.meta_mes - equipe.vendas_mes), media_dia: equipe.dias_trabalhados ? r1(equipe.vendas_mes / equipe.dias_trabalhados) : 0,
+    });
+    equipe.ritmo_necessario = du - dp > 0 ? r1(equipe.faltam / (du - dp)) : null;
+  }
   const { ref, ...periodoOut } = per;
   return {
     ok: true, periodo: periodoOut, equipe, vendedores,
+    ...(m6 ? { ranking: m6.ranking, producao_diaria: m6.producao, ruas: { em_andamento: 7, concluidas_mes: 3, alvos_batidos_mes: 48, portas_batidas_mes: 112 } } : {}),
     alertas_abertos: estado.alertas.filter((a) => a.status === 'aberto').length, servidor_em: isoLocal(),
     _mes: { dias_uteis: mes.dias_uteis, dias_uteis_passados: mes.dias_uteis_passados },
   };
@@ -184,14 +253,45 @@ export async function responderDemo(acao, d = {}) {
       else { Object.assign(lead, { status: 'ativo', vendedor: d.fica_com, dias_para_vencer: 10 }); lead.historico.unshift({ em: isoLocal(), tipo: 'conflito', texto: `Conflito resolvido: fica com ${d.fica_com}` }); }
       estado.alertas.filter((a) => a.lead_id === lead.lead_id && a.status === 'aberto').forEach((a) => Object.assign(a, { status: 'resolvido', resolvido_em: isoLocal(), resolvido_por: 'L90' }));
       return { ok: true };
+    case 'lider_recusar_venda':
+      if (!lead) return erro('lead_nao_existe', 'Lead não encontrado.');
+      if (lead.status === 'venda_confirmada') return erro('status_invalido', 'Venda já confirmada no CTN não se recusa.');
+      if (lead.status !== 'venda') return erro('status_invalido', 'Só dá para recusar venda lançada.');
+      if (!String(d.motivo || '').trim()) return erro('motivo_obrigatorio', 'Escreva o motivo.');
+      Object.assign(lead, { status: 'ativo', desfecho: '', venda_em: '', matricula: '' });
+      lead.historico.unshift({ em: isoLocal(), tipo: 'venda_recusada', texto: `Venda recusada pelo líder: ${String(d.motivo).trim()}` });
+      return { ok: true };
+    case 'lider_falta': {
+      if (!VEND.some((v) => v.chave === d.vendedor)) return erro('negado', 'Vendedor fora da sua unidade.');
+      const [a, m, dd] = String(d.data || '').split('-').map(Number);
+      const dia = new Date(a, (m || 1) - 1, dd || 1);
+      if (!/^\d{4}-\d\d-\d\d$/.test(String(d.data || '')) || !util(dia)) return { ok: false, recusado: true, erro: { codigo: 'recusado', mensagem: 'Dia sem expediente (sábado, domingo ou feriado).' } };
+      estado.faltas = estado.faltas.filter((f) => !(f.vendedor === d.vendedor && f.data === d.data));
+      if (d.falta) estado.faltas.push({ vendedor: d.vendedor, data: d.data, obs: d.obs || '', lider: 'L90', em: isoLocal() });
+      return { ok: true };
+    }
+    case 'lider_vendedor_ajustar': {
+      const v = VEND.find((x) => x.chave === d.vendedor);
+      if (!v) return erro('negado', 'Vendedor fora da sua unidade.');
+      if (d.meta_mes != null) v.meta_mes = Number(d.meta_mes) || 0;
+      if (d.ativo != null) v.ativo = !!d.ativo;
+      if (d.link_cadastro != null) v.link_cadastro = String(d.link_cadastro);
+      return { ok: true };
+    }
     case 'lider_definir_senha':
     case 'lider_liberar_aparelho':
       return VEND.some((v) => v.chave === d.vendedor) ? { ok: true } : erro('negado', 'Vendedor fora da sua unidade.');
-    default: return erro('acao_desconhecida', acao);
+    default: {
+      // v0.6 (14.9 a 14.11): Mapeamento e Ruas do dia (dados fictícios em ruas reais, mapeamento-demo.js)
+      const r = await (await import('./mapeamento-demo.js')).responderLiderMapeamento(acao, d, { unidadeLider: unidadeDemoLider(), vendedores: VEND });
+      return r || erro('acao_desconhecida', acao);
+    }
   }
 }
 
-export const sessaoLiderDemo = () => ({ token: 'demo', expira_em: null, lider: { chave: 'L90', nome: 'Líder Demonstração', unidade: "M'Boi Mirim", vende: true } });
+// Só na demonstração: ?gestao=1 entra como gestão (unidade TODAS, com o seletor de unidade no Mapeamento).
+const unidadeDemoLider = () => (typeof location !== 'undefined' && new URLSearchParams(location.search).get('gestao') === '1' ? 'TODAS' : "M'Boi Mirim");
+export const sessaoLiderDemo = () => ({ token: 'demo', expira_em: null, lider: { chave: 'L90', nome: 'Líder Demonstração', unidade: unidadeDemoLider(), vende: true } });
 
 // ---------- Mapa (lider_mapa, contrato 12.6) ----------
 // Rotas FICTÍCIAS andando em quarteirões (passo de 2 min), com a "hora da demonstração" fixa às 15:40 do dia escolhido.

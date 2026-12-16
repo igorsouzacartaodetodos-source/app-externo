@@ -203,6 +203,39 @@ export function buscarRuas(q, { subs = [], gps = null, limite = 8 } = {}) {
   });
 }
 
+/** v0.6 (14.3): índice da rua na base (`r` das portas) a partir do trecho escolhido na busca (`i`). */
+export function ruaDoItem(i, indice = INDICE) {
+  const it = indice && indice.itens[i];
+  return it ? it.r : null;
+}
+
+/**
+ * v0.6: ruas que passam a até raioM de um ponto (algum vértice da linha ou âncora do IBGE). Usado na demonstração das
+ * portas e para sugerir a rua no "Bater porta fora da lista". Devolve [{r, i, nome, bairro, cep, nMin, nMax, dist}] por distância.
+ */
+export function ruasPerto(ponto, raioM = 200, indice = INDICE) {
+  if (!indice || !ponto) return [];
+  const out = [];
+  indice.ruas.forEach((r, k) => {
+    let melhor = Infinity;
+    for (const s of r.segs) for (const p of s.pts) { const d = distM(ponto, p); if (d < melhor) melhor = d; }
+    if (melhor === Infinity) {
+      for (const i of r.itens) {
+        for (const a of indice.itens[i].pts) {
+          const d = distM(ponto, { lat: indice.base[0] + a[1] / 1e5, lng: indice.base[1] + a[2] / 1e5 }); if (d < melhor) melhor = d;
+        }
+      }
+    }
+    if (melhor > raioM) return;
+    const com = r.segs.filter((s) => s.fim > 0);
+    const it = indice.itens[r.itens[0]];
+    const nMin = com.length ? Math.min(...com.map((s) => Math.min(s.ini, s.fim))) : it.nMin;
+    const nMax = com.length ? Math.max(...com.map((s) => Math.max(s.ini, s.fim))) : it.nMax;
+    out.push({ r: k, i: it.i, nome: r.nome, bairro: it.bairro, cep: it.cep, nMin, nMax, dist: Math.round(melhor) });
+  });
+  return out.sort((a, b) => a.dist - b.dist);
+}
+
 /** CEP digitado (8 números) → ruas daquele CEP, em ordem de nome. [] se não for CEP ou não estiver na lista. */
 export function buscarPorCep(cep) {
   if (!INDICE) return [];

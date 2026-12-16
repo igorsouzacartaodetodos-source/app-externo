@@ -120,3 +120,54 @@ export async function enviarRotaAgora() {
 export async function verificarAtualizacao() {
   return chamarNativo('verificarAtualizacao');
 }
+
+// ---------- v0.6 ----------
+/** true dentro do APK (casca Capacitor), mesmo sem o plugin de rota. */
+export function dentroDoApk() {
+  return !!capacitor();
+}
+
+/**
+ * 14.5: abre o link oficial de cadastro FORA do app (navegador do celular). Nada é enviado pelo app.
+ * Ordem: método nativo `abrirLink` do plugin Rota (se o APK tiver) → plugin Browser do Capacitor (se instalado) →
+ * dentro do APK, navegar para o endereço (o Capacitor manda para o navegador do sistema todo site fora do allowNavigation) →
+ * no navegador comum, aba nova.
+ * Devolve {aberto:true, via} ou {aberto:false, erro}.
+ */
+export async function abrirLinkExterno(url) {
+  const u = String(url || '');
+  if (!/^https:\/\/[^\s]+$/i.test(u)) return { aberto: false, erro: 'link_invalido' };
+  const p = plugin();
+  if (p && typeof p.abrirLink === 'function') {
+    const r = await chamarNativo('abrirLink', { url: u });
+    if (r.ok !== false) return { aberto: true, via: 'nativo' };
+  }
+  const C = capacitor();
+  const B = C && C.Plugins && C.Plugins.Browser;
+  if (B && typeof B.open === 'function') {
+    try { await B.open({ url: u }); return { aberto: true, via: 'browser' }; } catch (_) { /* cai abaixo */ }
+  }
+  if (C) { window.location.href = u; return { aberto: true, via: 'navegacao' }; }
+  const w = window.open(u, '_blank', 'noopener');
+  return w || w === null ? { aberto: true, via: 'aba' } : { aberto: false, erro: 'bloqueado' };
+}
+
+/**
+ * 14.2: posição para as portas perto. Dentro do APK: método nativo `posicaoAtual` (se o APK tiver) ou o último ponto
+ * do serviço de rota com até `maxIdadeMs` (ponto marcado como falso não vale). Fora do APK (ou sem ponto recente): null,
+ * e quem chamou usa o GPS do navegador.
+ */
+export async function posicaoAtual({ maxIdadeMs = 2 * 60000 } = {}) {
+  const p = plugin();
+  if (!p) return null;
+  if (typeof p.posicaoAtual === 'function') {
+    const r = await chamarNativo('posicaoAtual');
+    if (r && r.lat != null && r.lng != null && !r.falso) return { lat: Number(r.lat), lng: Number(r.lng), precisao_m: r.precisao_m != null ? Math.round(r.precisao_m) : null, fonte: 'apk' };
+  }
+  const st = await estadoRota();
+  const u = st && st.ultimoPonto;
+  if (!u || u.lat == null || u.falso) return null;
+  const idade = Date.now() - new Date(u.em).getTime();
+  if (!(idade >= 0 && idade <= maxIdadeMs)) return null;
+  return { lat: Number(u.lat), lng: Number(u.lng), precisao_m: u.precisao_m != null ? Math.round(u.precisao_m) : null, fonte: 'rota' };
+}

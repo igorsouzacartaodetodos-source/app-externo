@@ -3,6 +3,7 @@
 // Números que fecham: ativos 24 = 6 quentes + 11 mornos + 7 frios (23 do "servidor" + 1 na fila);
 // vendas da semana 4 de 10 (faltam 6); 2 vendas lançadas aguardando o CTN, fora dos ativos.
 import { isoLocal, somarDiasUteis } from './util.js';
+import { carregarRuas, montarIndice, ruasPerto, posicaoCasa } from './ruas.js';
 
 function em(diasAtras, h, m = 0) {
   const d = new Date();
@@ -98,7 +99,7 @@ export function dadosDemo() {
   }];
   return {
     kv: {
-      sessao: { token: 'demo', expira_em: null, vendedor: { chave: 'TG99', nome: 'Vendedor Demonstração', unidade: "M'Boi Mirim", meta_semana: 10 } },
+      sessao: { token: 'demo', expira_em: null, vendedor: { chave: 'TG99', nome: 'Vendedor Demonstração', unidade: "M'Boi Mirim", meta_semana: 10 }, link_cadastro: 'https://exemplo.com.br/cadastro?idpv=000000' },
       carteira,
       resumo: { vendas_confirmadas_mes: 11, vendas_confirmadas_semana: 4, vendas_aguardando_ctn: 2, fechou_aguardando_ctn: 2, meta_semana: 10, ativos: 24, teto: 30 },
       avisos: [
@@ -112,3 +113,125 @@ export function dadosDemo() {
     fila,
   };
 }
+
+// ---------- v0.6: portas perto (14.2) FICTÍCIAS em ruas de verdade ----------
+// Ruas, números e posições vêm do ruas.json (só endereços, base oficial). Pessoas, matrículas (SP000000001…), telefones
+// (11) 90000-2NNN, e-mails @exemplo.com e CPFs são INVENTADOS. Centro fixo no Jardim Vaz de Lima (M'Boi Mirim).
+// As contas fecham: porta de ouro + filiado + não visitar = total; em cada rua, batidos + faltam = ex-filiados alvo.
+export const CENTRO_DEMO = { lat: -23.6720, lng: -46.7620, precisao_m: 9 };
+const RAIO_DEMO = 200;
+const NOMES = ['Maria', 'José', 'Francisca', 'Antônio', 'Luiza', 'Paulo', 'Sandra', 'Carlos', 'Rosa', 'Marcos', 'Helena', 'Pedro',
+  'Cláudia', 'Sebastião', 'Aparecida', 'Raimundo', 'Teresa', 'Benedito', 'Márcia', 'Jorge', 'Irene', 'Valter', 'Sônia', 'Osvaldo'];
+const SOBRENOMES = ['Silva', 'Santos', 'Oliveira', 'Souza', 'Lima', 'Pereira', 'Costa', 'Rodrigues', 'Almeida', 'Nascimento', 'Ferreira', 'Barbosa', 'Moreira', 'Teixeira'];
+const MOTIVOS_DES = ['Dificuldade financeira', 'Não usava os serviços', 'Inadimplência', 'Solicitação do filiado', 'Achou caro'];
+const PAGAMENTOS = ['Boleto', 'Cartão de crédito', 'Débito em conta', 'Pix'];
+const p3 = (n, t = 2) => String(n).padStart(t, '0');
+function cpfDemo(base9) {
+  const c = String(base9).padStart(9, '0').split('').map(Number);
+  for (const t of [9, 10]) { let s = 0; for (let i = 0; i < t; i++) s += c[i] * (t + 1 - i); c.push(((s * 10) % 11) % 10); }
+  return c.join('');
+}
+function sorteio(semente) { let x = semente; return () => { x = (x * 16807) % 2147483647; return (x - 1) / 2147483646; }; }
+function distDemo(a, b) { const dy = (a.lat - b.lat) * 110574; const dx = (a.lng - b.lng) * 111320 * Math.cos((a.lat * Math.PI) / 180); return Math.sqrt(dx * dx + dy * dy); }
+const diaTxt = (d) => `${d.getFullYear()}-${p3(d.getMonth() + 1)}-${p3(d.getDate())}`;
+
+let portasDemoCache = null;
+/** Monta as portas fictícias (uma vez). indice = ruas.json já montado (nos testes); no app, carrega o ruas.json. */
+export async function montarPortasDemo(indice = null) {
+  if (portasDemoCache) return portasDemoCache;
+  const idx = indice || (await carregarRuas());
+  if (!idx) return null;
+  const rnd = sorteio(20261216);
+  const ruas = ruasPerto(CENTRO_DEMO, RAIO_DEMO, idx).filter((r) => r.nMax > 0).slice(0, 6);
+  const portas = []; const ruasOut = []; const geradas = []; let k = 0;
+  const hoje = new Date();
+  ruas.forEach((rua) => {
+    const daRua = [];
+    const passo = Math.max(4, Math.round((rua.nMax - rua.nMin) / 14));
+    for (let n = Math.max(1, rua.nMin + 1 + Math.floor(rnd() * 6)); n <= rua.nMax && daRua.length < 13; n += passo + Math.floor(rnd() * 6)) {
+      const pos = posicaoCasa(rua.i, String(n), idx);
+      if (!pos || distDemo(CENTRO_DEMO, pos) > RAIO_DEMO) continue;
+      k++;
+      const sorte = rnd();
+      const st = sorte < 0.44 ? 'filiado' : sorte < 0.93 ? 'ex' : 'migrado';
+      const nasc = new Date(1950 + Math.floor(rnd() * 46), Math.floor(rnd() * 12), 1 + Math.floor(rnd() * 27));
+      const fil = new Date(2016 + Math.floor(rnd() * 8), Math.floor(rnd() * 12), 1 + Math.floor(rnd() * 27));
+      const meses = 6 + Math.floor(rnd() * 40);
+      const des = new Date(fil); des.setMonth(des.getMonth() + meses);
+      const cpf = cpfDemo(300100000 + k * 7919);
+      const nome = `${NOMES[(k * 7) % NOMES.length]} ${SOBRENOMES[(k * 5) % SOBRENOMES.length]} ${SOBRENOMES[(k * 3 + 1) % SOBRENOMES.length]}`;
+      const p = {
+        m: `SP${p3(k, 9)}`, n: nome, st, r: rua.r, rua: rua.nome, num: String(n), comp: rnd() < 0.2 ? `Casa ${1 + Math.floor(rnd() * 3)}` : '',
+        bai: rua.bairro, cep: rua.cep, lat: pos.lat, lng: pos.lng, tel: `11900002${p3(k, 3)}`, email: rnd() < 0.6 ? `cliente${p3(k, 3)}@exemplo.com` : '',
+        nasc: diaTxt(nasc), sexo: ((k * 7) % NOMES.length) % 2 === 0 ? 'F' : 'M', // NOMES alterna feminino/masculino
+        fil: diaTxt(fil), des: st === 'filiado' ? '' : diaTxt(des),
+        mot: st === 'filiado' ? '' : st === 'migrado' ? 'Migração para outra unidade' : MOTIVOS_DES[k % MOTIVOS_DES.length],
+        meses: st === 'filiado' ? Math.max(1, Math.round((hoje - fil) / (30.4 * 86400000))) : meses, dep: Math.floor(rnd() * 4),
+        pag: PAGAMENTOS[k % PAGAMENTOS.length], fin: st === 'filiado' ? 'Em dia' : k % 3 ? 'Sem pendência' : 'Mensalidades em aberto',
+        cpf_m: `•••.•••.•••-${cpf.slice(9)}`, alvo: false, fora: '', interna: '', ultima_batida: null, _cpf: cpf,
+      };
+      if (st === 'ex') {
+        if (k % 9 === 4) { p.fora = 'Em negociação com a vendedora Sílvia'; p.interna = 'Sílvia'; }
+        else if (k % 13 === 6) p.fora = 'Já refiliado';
+        else p.alvo = true;
+      } else if (st === 'migrado') p.fora = 'Migrou para outra unidade';
+      daRua.push(p);
+    }
+    geradas.push({ rua, daRua, alvos: daRua.filter((p) => p.alvo) });
+  });
+  // batidas: a rua com mais ex-filiados alvo está em andamento (faltam 3), a 2ª está concluída (todos batidos),
+  // a 3ª começou (2 batidos); as outras ainda não foram batidas.
+  const papel = new Map([...geradas].sort((a, b) => b.alvos.length - a.alvos.length).slice(0, 3).map((g, j) => [g, ['muitas', 'concluida', 'poucas'][j]]));
+  geradas.forEach((g) => {
+    const { rua, daRua, alvos } = g;
+    const pp = papel.get(g) || '';
+    const qtd = pp === 'concluida' ? alvos.length : pp === 'muitas' ? Math.max(0, alvos.length - 3) : pp === 'poucas' ? Math.min(2, alvos.length) : 0;
+    const resultados = ['ninguem', 'sem_interesse', 'ninguem', 'conversou', 'ninguem', 'nao_existe'];
+    alvos.slice(0, qtd).forEach((p, j) => {
+      const d = new Date(); d.setDate(d.getDate() - (j % 3 === 0 ? 0 : 1 + (j % 2))); d.setHours(9 + (j % 7), (j * 13) % 60, 0, 0);
+      p.ultima_batida = { em: isoLocal(d), resultado: resultados[j % resultados.length], vendedor_nome: j % 4 === 1 ? 'Tânia' : 'Vendedor Demonstração' };
+    });
+    const batidas = daRua.filter((p) => p.ultima_batida);
+    const nums = batidas.map((p) => Number(p.num));
+    const par = nums.filter((x) => x % 2 === 0); const impar = nums.filter((x) => x % 2 === 1);
+    const lado = (l) => (l.length ? { de: Math.min(...l), ate: Math.max(...l) } : null);
+    const filiados = daRua.filter((p) => p.st === 'filiado').length;
+    const ex = daRua.filter((p) => p.st !== 'filiado').length;
+    ruasOut.push({
+      r: rua.r, rua: rua.nome, bairro: rua.bairro, filiados, ex, alvos: alvos.length,
+      progresso: {
+        numeros_batidos: new Set(nums).size, lado_par: lado(par), lado_impar: lado(impar),
+        ultima_batida_em: batidas.length ? batidas.map((p) => p.ultima_batida.em).sort().pop() : null,
+        por: [...new Set(batidas.map((p) => p.ultima_batida.vendedor_nome))],
+        alvos_total: alvos.length, alvos_batidos: qtd, alvos_faltam: alvos.length - qtd,
+        retornos: pp === 'muitas' ? 2 : pp === 'poucas' ? 1 : 0,
+        situacao: pp === 'concluida' && alvos.length ? 'concluida' : batidas.length ? 'em_andamento' : 'nao_iniciada',
+      },
+    });
+    portas.push(...daRua);
+  });
+  portasDemoCache = { portas, ruas: ruasOut };
+  return portasDemoCache;
+}
+
+/** Responde portas_perto e portas_cpf como o servidor responderia (14.2, 14.3), só em memória. */
+export async function responderPortasDemo(acao, d = {}) {
+  const dados = await montarPortasDemo();
+  if (!dados) return { ok: false, erro: { codigo: 'sem_ruas', mensagem: 'Lista de ruas indisponível agora.' } };
+  if (acao === 'portas_perto') {
+    return {
+      ok: true, raio_m: RAIO_DEMO, centro: { lat: CENTRO_DEMO.lat, lng: CENTRO_DEMO.lng },
+      portas: dados.portas.map(({ _cpf, ...p }) => JSON.parse(JSON.stringify(p))),
+      ruas: JSON.parse(JSON.stringify(dados.ruas)), servidor_em: isoLocal(),
+    };
+  }
+  if (acao === 'portas_cpf') {
+    const p = dados.portas.find((x) => x.m === d.m);
+    return p ? { ok: true, m: p.m, cpf: p._cpf } : { ok: false, erro: { codigo: 'fora_do_raio', mensagem: 'Esta porta não está no seu raio.' } };
+  }
+  return { ok: false, erro: { codigo: 'acao_desconhecida', mensagem: acao } };
+}
+/** Só para os testes: zera o cache (outro índice). */
+export function _zerarPortasDemo() { portasDemoCache = null; }
+// montarIndice exportado de novo para quem já tem o JSON (testes).
+export { montarIndice };

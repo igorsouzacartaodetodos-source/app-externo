@@ -105,6 +105,27 @@
 .tt-buraco{background:#FDE3DF;color:#7E2214;border:1px solid #E5533D;border-radius:8px;font-weight:700;font-size:11.5px;padding:3px 7px;box-shadow:none;white-space:nowrap}
 .tt-buraco::before{display:none}
 
+/* v0.6 (14.7): Mês e Ranking */
+.lid .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.lid .tab-mes{font-size:12.5px}.lid .tab-mes th{font-size:11px;white-space:normal;min-width:44px}.lid .tab-mes td,.lid .tab-mes th{padding-left:6px;padding-right:6px}
+.lid .btn-mini{min-height:34px;padding:0 10px;font-size:12.5px;width:auto}.lid .btn-mini .ic{font-size:16px}
+.lid .n .tag{font-size:12px;vertical-align:middle;margin-left:4px}
+.graf-prod{width:100%;height:auto;display:block;margin-top:4px}
+.leg-prod{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:#5E6F65;margin-top:6px}
+.leg-prod span{display:inline-flex;align-items:center;gap:6px}
+.leg-prod i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.podio{display:flex;align-items:flex-end;justify-content:center;gap:14px;padding:8px 4px 0}
+.degrau{flex:1;max-width:190px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px}
+.degrau .av{margin:0 !important;width:54px;height:54px;border-radius:18px;font-size:18px}
+.degrau b{font-size:15px}
+.pd-v{font-size:12.5px;color:#5E6F65;min-height:32px}
+.pd-ic{font-size:26px;color:#B8962E;display:flex}
+.pd-base{width:100%;border-radius:16px 16px 6px 6px;background:#E6ECE2;color:#0F3D2E;font-weight:800;font-size:26px;display:flex;align-items:center;justify-content:center}
+.d1 .pd-base{height:120px;background:#0F3D2E;color:#C8F04D}
+.d2 .pd-base{height:88px}
+.d3 .pd-base{height:64px}
+.d2 .pd-ic{color:#8A9A90}.d3 .pd-ic{color:#B0703A}
+
 @media (max-width:900px){
   .lid .gmapa{grid-template-columns:minmax(0,1fr)}
   #mapa-l{height:56vh;min-height:320px}
@@ -117,7 +138,7 @@
   .lid .ni{margin:0;white-space:nowrap;padding:0 12px}
   .lid .me{margin:0 0 0 auto;border:0;padding:0}.lid .me .txt,.lid .me .a{display:none}
   .lid .main{padding:16px 14px 40px}
-  .lid .g5{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lid .g5,.lid .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lid .g2a,.lid .g2b,.lid .g2c,.lid .g3{grid-template-columns:minmax(0,1fr)}
   .lid .ficha{position:static;max-height:none}
 }

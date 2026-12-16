@@ -10,6 +10,7 @@ import {
   configurarMapa, htmlMapa, montarMapa, pararMapa, atualizarMapa, carregar as carregarMapa, selecionarMapa, trocarDataMapa,
   preselecionarMapa, limparMapa,
 } from './mapa.js';
+import { configurarMapeamento, htmlMapeamento, montarMapeamento, atualizarMapeamento, pararMapeamento, limparMapeamento, abrirDemoMapeamento } from './mapeamento.js';
 
 const L = {
   db: null,
@@ -25,12 +26,16 @@ const L = {
   leads: { busca: '', vendedor: '', status: '', sel: null, lista: null, carregando: false, erro: '' },
   atencao: { status: 'aberto', sel: null, lista: null, carregando: false, erro: '' },
   vend: { r: null, carregando: false, erro: '' },
+  mes: { mes: mesTxt(), r: null, carregando: false, erro: '' }, // v0.6 (14.7): Mês e Ranking usam a mesma leitura
 };
 
 const ABAS = [
   ['hoje', 'layout-dashboard', 'Hoje'],
   ['equipe', 'users', 'Equipe'],
+  ['mes', 'chart-bar', 'Mês'],
+  ['ranking', 'trophy', 'Ranking'],
   ['mapa', 'map', 'Mapa'],
+  ['mapeamento', 'map-2', 'Mapeamento'], // v0.6 (14.11): portas do CTN da unidade
   ['leads', 'list-search', 'Leads'],
   ['atencao', 'alert-triangle', 'Atenção'],
   ['vendedores', 'user-cog', 'Vendedores'],
@@ -43,6 +48,7 @@ const STATUS = {
 const TEMP = { quente: ['Quente', 't-q'], morno: ['Morno', 't-m'], frio: ['Frio', 't-f'] };
 const CORES_AV = [['#E4F3E8', '#1D6B3C'], ['#E0EEFA', '#24578A'], ['#FDE3DF', '#A8301F'], ['#FFF0D2', '#8A5A00'], ['#EEE6FA', '#5B3A8A']];
 
+function mesTxt(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
 function hojeTxt(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 const num = (v) => Number(v) || 0;
 const fmt = (v, casas = 0) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
@@ -94,6 +100,7 @@ const textoErro = (r) => {
 export async function iniciarLider({ db, demo }) {
   L.db = db;
   L.demo = demo;
+  configurarMapeamento({ api, janela, toast, textoErro, vendedores: () => L.vendedores, sessao: () => L.sessao, demo });
   configurarMapa({
     api,
     // null = a sessão saiu (a tela já mudou); senão o texto do erro
@@ -102,7 +109,7 @@ export async function iniciarLider({ db, demo }) {
   // A carteira do líder pode entrar de novo (sessão vencida) pela tela do vendedor: pega o token novo.
   window.addEventListener('cdt-sessao-lider', (e) => { if (e.detail && e.detail.token) { L.sessao = e.detail; } });
   // O Sair do vendedor apaga também a sessão de líder deste aparelho.
-  window.addEventListener('cdt-sair', () => { if (!L.demo) { L.sessao = null; limparMapa(); } });
+  window.addEventListener('cdt-sair', () => { if (!L.demo) { L.sessao = null; limparMapa(); limparMapeamento(); } });
   if (demo) {
     L.sessao = (await import('./lider-demo.js')).sessaoLiderDemo();
     // Só na demonstração: ?sel=<lead_id> abre a ficha (para conferir a tela).
@@ -117,8 +124,8 @@ async function sairLider(motivo = '') {
   L.sessao = null;
   L.erroEntrar = motivo;
   L.vendedores = [];
-  L.hoje.r = L.equipe.r = L.vend.r = null; L.leads.lista = L.atencao.lista = null; L.leads.sel = L.atencao.sel = null;
-  limparMapa();
+  L.hoje.r = L.equipe.r = L.vend.r = L.mes.r = null; L.leads.lista = L.atencao.lista = null; L.leads.sel = L.atencao.sel = null;
+  limparMapa(); limparMapeamento();
   if (L.db && !L.demo) await L.db.del('sessao_lider');
   if (location.hash !== '#lider') location.hash = '#lider'; else desenharLider(L.tela, '', true);
 }
@@ -130,7 +137,7 @@ function casca(aba, corpo) {
   return `<div class="lid">
 <nav class="side" aria-label="Menu do líder"><div class="logo-l"><b>CT</b><span>CDT Externos</span></div>
 ${s.vende ? `<button type="button" class="ni ni-mais" data-l="lancar">${ic('plus')}Anotar · Venda</button>` : ''}
-${ABAS.map(([id, icone, txt]) => `<a class="ni ${aba === id ? 'on' : ''}" href="#lider/${id}" ${aba === id ? 'aria-current="page"' : ''}>${ic(icone)}${txt}${id === 'atencao' && ab ? `<em aria-label="${ab} abertos">${ab}</em>` : ''}</a>`).join('')}
+${ABAS.map(([id, icone, txt]) => `<a class="ni ${aba === id ? 'on' : ''}" href="#lider/${id}" ${aba === id ? 'aria-current="page"' : ''}>${ic(icone)}${txt}${id === 'atencao' && ab ? `<em aria-label="${ab} abertos">${ab}</em>` : ''}${id === 'mapeamento' ? '<span class="novo">novo</span>' : ''}</a>`).join('')}
 ${s.vende ? `<button type="button" class="ni" data-l="minha-carteira">${ic('address-book')}Minha carteira</button>` : ''}
 <div class="me"><div class="a" aria-hidden="true">${esc(iniciais(s.nome || s.chave))}</div><div class="txt"><div style="font-weight:700;font-size:14px">${esc(s.nome || s.chave || '')}</div><div style="font-size:12px;color:#B9D3C4">${esc(s.unidade || '')}${L.demo ? ' · demo' : ''}</div></div><button type="button" data-l="sair" aria-label="Sair do sistema do líder">${ic('logout')}</button></div>
 </nav>
@@ -212,7 +219,7 @@ ${abertos.length > 5 ? `<a href="#lider/atencao" class="sub">e mais ${abertos.le
   const proj = `<div class="card dark"><div class="k">Projeção do mês</div><div class="n">${e.projecao_mes == null ? '—' : fmt(e.projecao_mes)} <small>de ${fmt(e.meta_mes)}</small></div>
 <div class="bar" style="margin-top:10px;background:rgba(255,255,255,.18)"><i style="width:${num(e.meta_mes) && e.projecao_mes != null ? Math.min(100, Math.round((e.projecao_mes / e.meta_mes) * 100)) : 0}%;background:#C8F04D"></i></div>
 <div class="s" style="margin-top:9px;color:#DDEBE2">${mes && e.projecao_mes != null ? `${fmt(e.vendas_mes)} vendas ÷ ${fmt(mes.dias_uteis_passados)} dias úteis × ${fmt(mes.dias_uteis)} dias úteis = ${fmt(e.projecao_mes)}` : `${fmt(e.vendas_mes)} vendas confirmadas no mês até aqui`}</div>
-<div class="s" style="color:#B9D3C4">Meta do mês só informativa (meta da semana × semanas)</div></div>`;
+<div class="s" style="color:#B9D3C4">${vs.some((v) => v.meta_mes != null) ? `Meta do mês = soma das metas mensais (${esc(soma(vs, 'meta_mes', e.meta_mes))}) · detalhe na aba Mês` : 'Meta do mês só informativa (meta da semana × semanas)'}</div></div>`;
 
   return topo + estadoCarga(st, 'recarregar') + cards + `<div class="grid g2a" style="margin-top:14px"><div class="grid">${tabela}<div class="grid g2b">${funil}${carteira}</div></div><div class="grid" style="align-content:start">${atencao}${proj}</div></div>`;
 }
@@ -289,12 +296,14 @@ function fichaLead(l) {
   const caixa = (k, v, extra = '') => `<div class="caixa"><div class="k">${k}</div><b ${extra}>${v}</b></div>`;
   const botoes = [];
   if (['venda', 'ativo'].includes(st)) botoes.push(`<button type="button" class="btn b-dark" data-l="confirmar-venda" data-id="${esc(l.lead_id)}">${ic('file-certificate')} Confirmar venda</button>`);
+  // 14.7: venda lançada (ainda não confirmada no CTN) pode ser recusada com motivo; volta para ativo.
+  if (st === 'venda') botoes.push(`<button type="button" class="btn b-out" data-l="recusar-venda" data-id="${esc(l.lead_id)}" style="color:#A8301F">${ic('ban')} Recusar venda</button>`);
   if (l.status === 'conflito') botoes.push(`<button type="button" class="btn b-dark" data-l="conflito" data-id="${esc(l.lead_id)}">${ic('arrows-exchange')} Resolver conflito</button>`);
   if (['ativo', 'venda', 'devolvido_gestao'].includes(st)) botoes.push(`<button type="button" class="btn b-out" data-l="transferir" data-id="${esc(l.lead_id)}">${ic('arrow-right')} Transferir</button>`);
   return `<div class="card ficha" aria-label="Ficha do lead">
 <div class="row" style="justify-content:space-between;align-items:flex-start"><div class="row"><span class="av" style="width:48px;height:48px;border-radius:15px;font-size:16px;background:#FDE3DF;color:#A8301F">${esc(iniciais(l.nome))}</span><div><div style="font-size:20px;font-weight:700">${esc(l.nome)}</div><div class="sub">${esc([l.endereco, l.bairro, l.cep ? `CEP ${cepBonito(l.cep)}` : ''].filter(Boolean).join(' · '))}</div></div></div>
 <button type="button" class="btn b-out" data-l="fechar-ficha" aria-label="Fechar ficha" style="padding:0 10px">${ic('x')}</button></div>
-<div class="row" style="margin:10px 0 12px;gap:6px">${tagStatus(l.status)}${tagTemp(l.temperatura)}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou</span>'}</div>
+<div class="row" style="margin:10px 0 12px;gap:6px">${tagStatus(l.status)}${tagTemp(l.temperatura)}${l.tipo_venda === 'migracao' ? '<span class="tag t-f">migração</span>' : ''}${l.origem === 'porta' ? `<span class="tag t-m">porta do CTN${l.matricula_ctn ? ` · ${esc(l.matricula_ctn)}` : ''}</span>` : l.origem === 'indicacao' ? '<span class="tag t-f">indicação</span>' : ''}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou</span>'}</div>
 <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
 ${caixa('Telefone', esc(telefoneBonito(l.telefone)))}${caixa('CPF (só líder)', cpfTxt ? esc(cpfTxt) : '<span style="color:#5E6F65;font-weight:500">não anotado</span>', cpfTxt ? 'class="cpf"' : '')}
 ${caixa('Vendedor', esc(`${nomeVend(l.vendedor, l.vendedor_nome)} · ${l.vendedor}`))}${caixa('Canal', esc(l.canal || '—'))}
@@ -351,12 +360,139 @@ function telaVendedores() {
   if (!st.r) return topo + (estadoCarga(st, 'recarregar') || carregando);
   const vs = st.r.vendedores || [];
   const ativos = vs.filter((v) => v.ativo !== false && v.ativo !== 'false').length;
-  return topo + estadoCarga(st, 'recarregar') + `<div class="card"><div class="rola"><table><thead><tr><th>Vendedor</th><th class="esq">Chave</th><th class="esq">Situação</th><th>Carteira</th><th>Último envio</th><th></th></tr></thead><tbody>
-${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td><td class="esq">${esc(v.chave)}</td><td class="esq">${v.ativo === false || v.ativo === 'false' ? '<span class="tag t-n">inativo</span>' : '<span class="tag t-g">ativo</span>'}</td><td>${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)}</td><td>${esc(quandoL(v.ultimo_sync_em))}</td>
-<td><div class="row" style="justify-content:flex-end"><button type="button" class="btn b-out" data-l="definir-senha" data-id="${esc(v.chave)}">${ic('key')} Definir senha</button><button type="button" class="btn b-out" data-l="liberar-aparelho" data-id="${esc(v.chave)}">${ic('device-mobile')} Liberar aparelho</button></div></td></tr>`).join('')}
-</tbody></table></div><div class="note">${ativos} ativos de ${vs.length} · carteira ${esc(soma(vs, 'carteira_ativa'))}</div></div>
+  const linkTag = (v) => (v.link_cadastro === undefined ? '<span class="sub">—</span>' : v.link_cadastro ? `<span class="tag t-g" title="${esc(v.link_cadastro)}">cadastrado</span>` : '<span class="tag t-q">sem link</span>');
+  return topo + estadoCarga(st, 'recarregar') + `<div class="card"><div class="rola"><table><thead><tr><th>Vendedor</th><th class="esq">Chave</th><th class="esq">Situação</th><th>Meta do mês</th><th class="esq">Link oficial</th><th>Carteira</th><th>Último envio</th><th></th></tr></thead><tbody>
+${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td><td class="esq">${esc(v.chave)}</td><td class="esq">${v.ativo === false || v.ativo === 'false' ? '<span class="tag t-n">inativo</span>' : '<span class="tag t-g">ativo</span>'}</td><td>${v.meta_mes == null ? '—' : fmt(v.meta_mes)}</td><td class="esq">${linkTag(v)}</td><td>${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)}</td><td>${esc(quandoL(v.ultimo_sync_em))}</td>
+<td><div class="row" style="justify-content:flex-end"><button type="button" class="btn b-out" data-l="ajustar-vendedor" data-id="${esc(v.chave)}">${ic('settings')} Ajustar</button><button type="button" class="btn b-out" data-l="definir-senha" data-id="${esc(v.chave)}">${ic('key')} Definir senha</button><button type="button" class="btn b-out" data-l="liberar-aparelho" data-id="${esc(v.chave)}">${ic('device-mobile')} Liberar aparelho</button></div></td></tr>`).join('')}
+</tbody></table></div><div class="note">${ativos} ativos de ${vs.length} · carteira ${esc(soma(vs, 'carteira_ativa'))}${vs.some((v) => v.meta_mes != null) ? ` · meta do mês ${esc(soma(vs, 'meta_mes'))}` : ''}</div></div>
 <div class="grid g2b" style="margin-top:14px"><div class="card"><div class="lbl">Definir senha</div><div style="font-size:13.5px;line-height:1.5">4 letras ou números, ou mais. Passe a senha ao vendedor pessoalmente ou por ligação; não mande por grupo.</div></div>
-<div class="card"><div class="lbl">Liberar aparelho</div><div style="font-size:13.5px;line-height:1.5">Use quando o vendedor trocar de celular. O próximo celular em que ele entrar fica vinculado; o antigo deixa de entrar.</div></div></div>`;
+<div class="card"><div class="lbl">Liberar aparelho</div><div style="font-size:13.5px;line-height:1.5">Use quando o vendedor trocar de celular. O próximo celular em que ele entrar fica vinculado; o antigo deixa de entrar.</div></div>
+<div class="card"><div class="lbl">Ajustar</div><div style="font-size:13.5px;line-height:1.5">Meta do mês, ativo ou inativo e o link oficial de cadastro (o botão "Cadastrar agora" do vendedor abre este link). Sem link, o vendedor vê "Peça ao líder o seu link oficial".</div></div></div>`;
+}
+
+// ---------- Mês e Ranking (14.7) ----------
+const SITUACAO = { acima: ['Acima', 't-g'], no_ritmo: ['No ritmo', 't-m'], abaixo: ['Abaixo', 't-q'] };
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const nomeMes = (m) => { const [a, n] = String(m).split('-').map(Number); return `${MESES[(n || 1) - 1]} de ${a}`; };
+const dec = (v) => (v == null || v === '' ? '—' : fmt(v, 1));
+const tagSit = (s) => { const [t, c] = SITUACAO[s] || ['sem meta', 't-n']; return `<span class="tag ${c}">${t}</span>`; };
+/** Data enviada ao servidor para o mês escolhido: hoje (mês atual) ou o último dia do mês (meses passados). */
+function dataDoMes(m) {
+  if (m === mesTxt()) return hojeTxt();
+  const [a, n] = m.split('-').map(Number);
+  return hojeTxt(new Date(a, n, 0));
+}
+/**
+ * Completa no app o que o servidor ainda não mandar (mesmas fórmulas do 14.7). O atingimento é sempre
+ * calculado aqui (vendas ÷ meta), para não depender de o servidor mandar fração ou porcentagem.
+ */
+function completarMes(v, per) {
+  const o = { ...v };
+  o.vendas_mes = num(v.vendas_mes ?? v.vendas_confirmadas);
+  const meta = v.meta_mes == null ? null : num(v.meta_mes);
+  const du = num(per && per.dias_uteis); const dp = num(per && per.dias_uteis_passados);
+  o._ating = meta ? o.vendas_mes / meta : null;
+  if (meta != null) {
+    if (o.referencia_ate_hoje == null && du && meta) o.referencia_ate_hoje = Math.round(((meta * dp) / du) * 10) / 10;
+    if (o.situacao == null && meta && o.referencia_ate_hoje != null) o.situacao = o.vendas_mes >= o.referencia_ate_hoje ? 'acima' : o.vendas_mes >= 0.85 * o.referencia_ate_hoje ? 'no_ritmo' : 'abaixo';
+    if (o.faltam == null) o.faltam = Math.max(0, meta - o.vendas_mes);
+    if (o.ritmo_necessario == null && meta) o.ritmo_necessario = du - dp > 0 ? Math.round((o.faltam / (du - dp)) * 10) / 10 : null;
+  }
+  if (o.media_dia == null && num(o.dias_trabalhados)) o.media_dia = Math.round((o.vendas_mes / num(o.dias_trabalhados)) * 10) / 10;
+  return o;
+}
+function topoMes(titulo, sub) {
+  const st = L.mes;
+  return `<div class="top"><div><h1>${titulo}</h1><div class="sub">${esc(nomeMes(st.mes))}${st.r && st.r.periodo ? ` · ${fmt(st.r.periodo.dias_uteis_passados)} de ${fmt(st.r.periodo.dias_uteis)} dias úteis` : ''} · ${sub}</div></div>
+<label class="chip-l">${ic('calendar')}<span class="sr">Mês</span><input type="month" id="l-mes" value="${esc(st.mes)}" max="${mesTxt()}"></label></div>`;
+}
+
+function telaMes() {
+  const st = L.mes;
+  const topo = topoMes('Mês', 'meta mensal, ritmo e projeção · só o líder e a gestão veem');
+  if (!st.r) return topo + (estadoCarga(st, 'recarregar') || carregando);
+  const per = st.r.periodo || {};
+  const vs = (st.r.vendedores || []).map((v) => completarMes(v, per));
+  const e = completarMes({ ...(st.r.equipe || {}), meta_mes: st.r.equipe && st.r.equipe.meta_mes != null ? st.r.equipe.meta_mes : vs.reduce((s, v) => s + num(v.meta_mes), 0) }, per);
+  if (e.vendas_mes == null || st.r.equipe.vendas_mes == null) e.vendas_mes = vs.reduce((s, v) => s + num(v.vendas_mes), 0);
+  const du = num(per.dias_uteis); const dp = num(per.dias_uteis_passados); const resta = Math.max(0, du - dp);
+  const novas = e.vendas_mes - num(e.migracoes);
+  const metaE = num(e.meta_mes);
+  const cards = `<div class="grid g4">
+<div class="card dark"><div class="k">Vendas confirmadas no mês</div><div class="n">${fmt(e.vendas_mes)} <small>de ${fmt(metaE)}</small></div>
+<div class="bar" style="margin-top:9px;background:rgba(255,255,255,.18)"><i style="width:${metaE ? Math.min(100, Math.round((e.vendas_mes / metaE) * 100)) : 0}%;background:#C8F04D"></i></div>
+<div class="s" style="color:#DDEBE2;margin-top:8px">${fmt(novas)} ${novas === 1 ? 'nova' : 'novas'} + ${fmt(e.migracoes)} ${num(e.migracoes) === 1 ? 'migração' : 'migrações'} = ${fmt(e.vendas_mes)} · atingimento ${e._ating == null ? '—' : pct(e._ating)}</div></div>
+<div class="card"><div class="k">Referência até hoje</div><div class="n">${dec(e.referencia_ate_hoje)} ${tagSit(e.situacao)}</div><div class="s">${fmt(metaE)} × ${fmt(dp)} ÷ ${fmt(du)} dias úteis = ${dec(e.referencia_ate_hoje)} · vendas: ${fmt(e.vendas_mes)}</div></div>
+<div class="card lime"><div class="k">Faltam para a meta</div><div class="n">${fmt(e.faltam)}</div><div class="s">${e.ritmo_necessario == null ? 'mês encerrado' : `${dec(e.ritmo_necessario)} por dia útil nos ${fmt(resta)} que restam`}</div></div>
+<div class="card"><div class="k">Projeção do mês</div><div class="n">${e.projecao == null ? '—' : fmt(e.projecao)} <small>de ${fmt(metaE)}</small></div><div class="s">${st.r.equipe && st.r.equipe.projecao != null ? `soma das projeções: ${esc(soma(vs, 'projecao', e.projecao))}` : 'o servidor ainda não manda'}</div></div>
+<div class="card"><div class="k">Média por dia trabalhado</div><div class="n">${dec(e.media_dia)}</div><div class="s">${fmt(e.vendas_mes)} vendas ÷ ${fmt(e.dias_trabalhados)} dias trabalhados (somando o time)</div></div>
+<div class="card"><div class="k">Lançadas aguardando o CTN</div><div class="n">${fmt(e.lancadas_aguardando_ctn)}</div><div class="s">Separadas: não entram nas vendas nem na meta até o CTN confirmar</div></div>
+<div class="card"><div class="k">Faltas no mês</div><div class="n">${fmt(e.faltas)}</div><div class="s">${esc(soma(vs, 'faltas', e.faltas))} · lance pelo botão Falta na tabela</div></div>
+<div class="card"><div class="k">Indicações</div><div class="n">${fmt(e.indicacoes)}</div><div class="s">${e.vendas_de_indicacao == null ? 'o servidor ainda não manda' : `${fmt(e.vendas_de_indicacao)} ${num(e.vendas_de_indicacao) === 1 ? 'virou venda' : 'viraram venda'}`}</div></div></div>`;
+
+  const cols = `<th>Vendas</th><th>Migrações</th><th>Meta</th><th>Atingi­mento</th><th>Refe­rência</th><th>Situação</th><th>Faltam</th><th>Ritmo por dia</th><th>Média por dia trab.</th><th>Dias trab.</th><th>Faltas</th><th>Projeção</th><th>Aguardando CTN</th><th>Indica­ções</th>`;
+  const linha = (v, tot) => `<td><b>${fmt(v.vendas_mes)}</b></td><td>${fmt(v.migracoes)}</td><td>${v.meta_mes == null ? '—' : fmt(v.meta_mes)}</td><td>${v._ating == null ? '—' : pct(v._ating)}</td><td>${dec(v.referencia_ate_hoje)}</td><td>${tagSit(v.situacao)}</td>
+<td>${v.faltam == null ? '—' : fmt(v.faltam)}</td><td>${dec(v.ritmo_necessario)}</td><td>${dec(v.media_dia)}</td><td>${v.dias_trabalhados == null ? '—' : fmt(v.dias_trabalhados)}</td><td>${fmt(v.faltas)}</td><td>${v.projecao == null ? '—' : fmt(v.projecao)}</td><td>${fmt(v.lancadas_aguardando_ctn)}</td><td>${v.indicacoes == null ? '—' : fmt(v.indicacoes)}</td>
+<td>${tot ? '' : `<button type="button" class="btn b-out btn-mini" data-l="falta" data-id="${esc(v.chave)}" aria-label="Lançar falta de ${esc(v.nome)}">${ic('calendar-off')} Falta</button>`}</td>`;
+  const tabela = `<div class="card" style="margin-top:14px"><div class="lbl">Por vendedor</div><div class="rola"><table class="tab-mes"><thead><tr><th>Vendedor</th>${cols}<th></th></tr></thead><tbody>
+${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td>${linha(v)}</tr>`).join('')}
+<tr class="total"><td style="padding-left:12px">Equipe</td>${linha(e, true)}</tr></tbody></table></div>
+<div class="note">Vendas ${esc(soma(vs, 'vendas_mes', e.vendas_mes))} · migrações (dentro das vendas) ${esc(soma(vs, 'migracoes', e.migracoes))} · meta ${esc(soma(vs, 'meta_mes', metaE))} · aguardando CTN ${esc(soma(vs, 'lancadas_aguardando_ctn', e.lancadas_aguardando_ctn))}</div>
+<div class="note" style="margin-top:4px">Faltam da equipe = meta ${fmt(metaE)} − vendas ${fmt(e.vendas_mes)} = ${fmt(e.faltam)}${vs.some((v) => !num(v.meta_mes) && num(v.vendas_mes)) ? ' (venda de quem não tem meta, como o líder que vende, conta para a equipe)' : ''}. Referência = meta × dias úteis passados ÷ dias úteis do mês. Situação: Acima (vendas ≥ referência), No ritmo (≥ 85% da referência), Abaixo.</div></div>`;
+
+  const r = st.r.ruas;
+  const ruas = r ? `<div class="card"><div class="lbl">Ruas (portas do CTN)</div><div class="grid g4" style="gap:8px">
+<div class="caixa"><div class="k">Em andamento</div><b>${fmt(r.em_andamento)}</b></div><div class="caixa"><div class="k">Concluídas no mês</div><b>${fmt(r.concluidas_mes)}</b></div>
+<div class="caixa"><div class="k">Ex-filiados batidos no mês</div><b>${fmt(r.alvos_batidos_mes)}</b></div><div class="caixa"><div class="k">Portas batidas no mês</div><b>${fmt(r.portas_batidas_mes)}</b></div></div>
+<div class="note">Portas batidas inclui as de ex-filiados (${fmt(r.alvos_batidos_mes)} de ${fmt(r.portas_batidas_mes)}).</div></div>` : '';
+  return topo + estadoCarga(st, 'recarregar') + cards + tabela + `<div class="grid g2b" style="margin-top:14px">${graficoProducao(st.r.producao_diaria, vs, e.vendas_mes)}${ruas}</div>`;
+}
+
+/** Produção diária (dia = data do CTN): barras empilhadas por vendedor nos dias úteis. */
+function graficoProducao(lista, vs, totalMes) {
+  if (!Array.isArray(lista) || !lista.length) return '<div class="card"><div class="lbl">Produção diária</div><div class="sub">Sem vendas confirmadas neste mês (ou o servidor ainda não manda).</div></div>';
+  const W = 640; const H = 210; const base = 180; const topo = 18;
+  const max = Math.max(1, ...lista.map((d) => num(d.total)));
+  const passo = W / lista.length; const larg = Math.max(6, Math.min(26, passo * 0.62));
+  const cor = (chave) => { const i = Math.max(0, vs.findIndex((v) => v.chave === chave)); return CORES_AV[i % CORES_AV.length][1]; };
+  const barras = lista.map((d, k) => {
+    let y = base; const x = k * passo + (passo - larg) / 2;
+    const partes = vs.map((v) => {
+      const n = num((d.por_vendedor || {})[v.chave]); if (!n) return '';
+      const h = (n / max) * (base - topo); y -= h;
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${larg.toFixed(1)}" height="${h.toFixed(1)}" fill="${cor(v.chave)}" rx="2"><title>${esc(v.nome)}: ${n}</title></rect>`;
+    }).join('');
+    const dt = data(d.data);
+    return `${partes}${num(d.total) ? `<text x="${(x + larg / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#14231B" font-weight="700">${fmt(d.total)}</text>` : ''}<text x="${(x + larg / 2).toFixed(1)}" y="${base + 16}" text-anchor="middle" font-size="10.5" fill="#5E6F65">${dt ? dt.getDate() : ''}</text>`;
+  }).join('');
+  const soma0 = lista.reduce((s, d) => s + num(d.total), 0);
+  const leg = vs.filter((v) => lista.some((d) => num((d.por_vendedor || {})[v.chave]))).map((v) => `<span><i style="background:${cor(v.chave)}"></i>${esc(v.nome)}</span>`).join('');
+  return `<div class="card"><div class="lbl">Produção diária · vendas confirmadas por dia do CTN</div>
+<svg viewBox="0 0 ${W} ${H}" class="graf-prod" role="img" aria-label="Vendas confirmadas por dia útil do mês"><line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="#DDE5D9"/>${barras}</svg>
+<div class="leg-prod">${leg}</div>
+<div class="note">Soma dos dias = ${fmt(soma0)}${totalMes != null ? ` · vendas confirmadas do mês = ${fmt(totalMes)}` : ''}</div></div>`;
+}
+
+function telaRanking() {
+  const st = L.mes;
+  const topo = topoMes('Ranking', 'só o líder e a gestão veem; nunca aparece na tela do vendedor');
+  if (!st.r) return topo + (estadoCarga(st, 'recarregar') || carregando);
+  const per = st.r.periodo || {};
+  const vs = (st.r.vendedores || []).map((v) => completarMes(v, per));
+  let rk = Array.isArray(st.r.ranking) ? st.r.ranking : null;
+  // servidor sem ranking: ordena aqui por vendas confirmadas (empate = ordem da lista)
+  if (!rk) rk = vs.map((v, i) => ({ chave: v.chave, nome: v.nome, vendas: v.vendas_mes, migracoes: num(v.migracoes), i })).sort((a, b) => b.vendas - a.vendas || a.i - b.i).map((x, k) => ({ ...x, pos: k + 1 }));
+  const total = rk.reduce((s, x) => s + num(x.vendas), 0);
+  const ICONE = ['crown', 'medal', 'award'];
+  const vendTxt = (x) => `${fmt(x.vendas)} ${num(x.vendas) === 1 ? 'venda' : 'vendas'}${num(x.migracoes) ? ` · ${fmt(x.migracoes)} ${num(x.migracoes) === 1 ? 'migração' : 'migrações'}` : ''}`;
+  const podio = rk.slice(0, 3);
+  const ordemVisual = podio.length === 3 ? [podio[1], podio[0], podio[2]] : podio;
+  const htmlPodio = `<div class="podio">${ordemVisual.map((x) => `<div class="degrau d${x.pos}"><div class="pd-ic">${ic(ICONE[x.pos - 1] || 'award')}</div>${avVend(x.chave, x.nome)}<b>${esc(x.nome)}</b><div class="pd-v">${vendTxt(x)}</div><div class="pd-base">${x.pos}º</div></div>`).join('')}</div>`;
+  const lista = `<div class="card"><div class="lbl">Classificação do mês</div><table><thead><tr><th class="esq">Posição</th><th class="esq">Vendedor</th><th>Vendas confirmadas</th><th>Migrações (dentro das vendas)</th></tr></thead><tbody>
+${rk.map((x) => `<tr><td class="esq"><b>${x.pos}º</b></td><td class="esq">${avVend(x.chave, x.nome)}<b>${esc(x.nome)}</b></td><td><b>${fmt(x.vendas)}</b></td><td>${fmt(x.migracoes)}</td></tr>`).join('')}
+<tr class="total"><td class="esq" style="padding-left:12px">Equipe</td><td></td><td>${fmt(total)}</td><td>${fmt(rk.reduce((s, x) => s + num(x.migracoes), 0))}</td></tr></tbody></table>
+<div class="note">${esc(soma(rk, 'vendas', total))} vendas confirmadas. Ordem por vendas confirmadas no CTN; empate: quem chegou antes no número. Vendas lançadas aguardando o CTN não entram.</div></div>`;
+  return topo + estadoCarga(st, 'recarregar') + `<div class="grid g2b" style="align-items:start">${`<div class="card">${htmlPodio}</div>`}${lista}</div>`;
 }
 
 // ---------- carregar dados ----------
@@ -425,6 +561,18 @@ const CARGAS = {
     });
   },
   async mapa() { await garantirVendedores(); }, // os dados do mapa: montarMapa() / carregarMapa()
+  async mapeamento() { await garantirVendedores(); }, // os dados: mapeamento.js (lider_portas_*)
+  async mes() {
+    const st = L.mes;
+    const pedido = (st.pedido = (st.pedido || 0) + 1);
+    await carregar(st, async () => {
+      const r = await api('lider_painel', { periodo: 'mes', data: dataDoMes(st.mes) });
+      if (pedido !== st.pedido) return { ok: true, velha: true };
+      if (r.ok) { st.r = r; L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; }
+      return r;
+    });
+  },
+  async ranking() { await CARGAS.mes(); },
   async vendedores() {
     const st = L.vend;
     await carregar(st, async () => {
@@ -444,9 +592,17 @@ function redesenhar() {
   if (!L.sessao) { t.innerHTML = telaEntrarLider(); return; }
   // Mapa: não recria a tela (perderia o zoom e o Leaflet); só atualiza o painel e as camadas.
   if (L.aba === 'mapa' && document.getElementById('mapa-l')) { atualizarMapa(); return; }
-  const corpo = { hoje: telaHoje, equipe: telaEquipe, mapa: htmlMapa, leads: telaLeads, atencao: telaAtencao, vendedores: telaVendedores }[L.aba] || telaHoje;
+  if (L.aba === 'mapeamento' && document.getElementById('mapa-mp')) { atualizarMapeamento(); return; }
+  const corpo = { hoje: telaHoje, equipe: telaEquipe, mes: telaMes, ranking: telaRanking, mapa: htmlMapa, mapeamento: htmlMapeamento, leads: telaLeads, atencao: telaAtencao, vendedores: telaVendedores }[L.aba] || telaHoje;
   t.innerHTML = casca(L.aba, corpo());
   if (L.aba === 'mapa') montarMapa();
+  if (L.aba === 'mapeamento') {
+    montarMapeamento().then(() => {
+      // Só na demonstração: ?mp=<bairro | r:N | busca:texto | m:matrícula> abre um nível (para conferir as telas)
+      const alvo = L.demo && !L.demoMpAberto ? new URLSearchParams(location.search).get('mp') : null;
+      if (alvo) { L.demoMpAberto = true; abrirDemoMapeamento(alvo); }
+    });
+  }
   window.scrollTo(0, rol);
   if (foco) { const el = document.getElementById(foco); if (el) el.focus({ preventScroll: true }); }
 }
@@ -457,6 +613,7 @@ export function desenharLider(tela, aba, trocouTela) {
   tela.dataset.tela = 'lider';
   L.aba = ABAS.some(([id]) => id === aba) ? aba : 'hoje';
   if (L.aba !== 'mapa' || trocouTela) pararMapa(); // saiu do mapa (ou vai montar de novo)
+  if (L.aba !== 'mapeamento' || trocouTela) pararMapeamento();
   if (!L.sessao) { tela.innerHTML = telaEntrarLider(); return; }
   if (!aba && location.hash !== '#lider/hoje') { location.hash = '#lider/hoje'; return; }
   if (trocouTela) tela.innerHTML = ''; // tela nova: o mapa (se for o caso) é montado do zero
@@ -610,6 +767,80 @@ const ACOES = {
       sucesso: (r) => (r.ja_resolvido ? 'Este conflito já estava resolvido' : 'Conflito resolvido'),
     });
   },
+  'recusar-venda'(b) {
+    const l = leadSel(b.dataset.id); if (!l) return;
+    janela({
+      titulo: 'Recusar venda lançada',
+      html: `<div class="sub" style="margin-bottom:10px">${esc(l.nome)} · ${esc(nomeVend(l.vendedor))}. O lead volta para ativo na carteira do vendedor, que recebe o aviso com o motivo. Venda já confirmada no CTN não se recusa.</div>
+<label class="lbl" for="lm-motivo" style="display:block">Motivo</label><div class="campo"><textarea id="lm-motivo" rows="3" placeholder="Ex.: CPF não encontrado no CTN; cliente desistiu na hora do cadastro"></textarea></div>`,
+      botao: 'Continuar',
+      perigo: true,
+      validar: (r) => {
+        const motivo = r.querySelector('#lm-motivo').value.trim();
+        if (motivo.length < 5) return { erro: 'Escreva o motivo (o vendedor vai ler).' };
+        return { dados: { lead_id: l.lead_id, motivo }, resumo: `Recusar a venda lançada de <b>${esc(l.nome)}</b> (${esc(nomeVend(l.vendedor))})? O lead volta para ativo. Motivo: ${esc(motivo)}` };
+      },
+      executar: (d) => api('lider_recusar_venda', d).then((r) => { if (r.ok) CARGAS.leads(); return r; }),
+      sucesso: 'Venda recusada · o lead voltou para ativo',
+    });
+  },
+  falta(b) {
+    const chave = b.dataset.id;
+    const hoje = hojeTxt();
+    janela({
+      titulo: `Falta de ${nomeVend(chave)}`,
+      html: `<label class="lbl" for="lm-fdata" style="display:block">Dia</label><div class="campo"><input id="lm-fdata" type="date" value="${hoje}"></div>
+<label class="lbl" for="lm-ftipo" style="display:block;margin-top:10px">O que lançar</label><div class="campo"><select id="lm-ftipo"><option value="1">Faltou neste dia</option><option value="0">Tirar a falta deste dia</option></select></div>
+<label class="lbl" for="lm-fobs" style="display:block;margin-top:10px">Observação (opcional)</label><div class="campo"><input id="lm-fobs" autocomplete="off" placeholder="Ex.: atestado"></div>
+<div class="sub" style="margin-top:8px">Dia com falta sai dos dias trabalhados e da projeção. Sábado, domingo e feriado não têm expediente.</div>`,
+      botao: 'Continuar',
+      validar: (r) => {
+        const dt = r.querySelector('#lm-fdata').value;
+        const falta = r.querySelector('#lm-ftipo').value === '1';
+        const obs = r.querySelector('#lm-fobs').value.trim();
+        if (!/^\d{4}-\d\d-\d\d$/.test(dt)) return { erro: 'Escolha o dia.' };
+        const d = data(dt); const sem = d && (d.getDay() === 0 || d.getDay() === 6);
+        if (sem) return { erro: 'Sábado e domingo não têm expediente.' };
+        return { dados: { vendedor: chave, data: dt, falta, ...(obs ? { obs } : {}) }, resumo: `${falta ? 'Lançar falta' : 'Tirar a falta'} de <b>${esc(nomeVend(chave))}</b> em <b>${esc(dataBR(dt))}</b>?` };
+      },
+      executar: (d) => api('lider_falta', d).then((r) => { if (r.ok) CARGAS.mes(); return r; }),
+      sucesso: (r) => (r.recusado ? 'Dia sem expediente: falta não lançada' : 'Falta registrada'),
+    });
+  },
+  'ajustar-vendedor'(b) {
+    const chave = b.dataset.id;
+    const v = (L.vend.r && L.vend.r.vendedores || []).find((x) => x.chave === chave) || {};
+    const ativo = !(v.ativo === false || v.ativo === 'false');
+    janela({
+      titulo: `Ajustar ${nomeVend(chave)}`,
+      html: `<label class="lbl" for="lm-meta" style="display:block">Meta do mês (vendas confirmadas)</label><div class="campo"><input id="lm-meta" type="number" inputmode="numeric" min="0" max="500" value="${v.meta_mes == null ? '' : esc(v.meta_mes)}"></div>
+<label class="lbl" for="lm-ativo" style="display:block;margin-top:10px">Situação</label><div class="campo"><select id="lm-ativo"><option value="1" ${ativo ? 'selected' : ''}>Ativo</option><option value="0" ${ativo ? '' : 'selected'}>Inativo (não entra mais no app)</option></select></div>
+<label class="lbl" for="lm-link" style="display:block;margin-top:10px">Link oficial de cadastro</label><div class="campo"><input id="lm-link" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" value="${esc(v.link_cadastro || '')}"></div>
+<div class="sub" style="margin-top:8px">Cole o link idpv oficial do vendedor. Deixe vazio para tirar o botão "Cadastrar agora".</div>`,
+      botao: 'Continuar',
+      validar: (r) => {
+        const metaTxt = r.querySelector('#lm-meta').value.trim();
+        const novoAtivo = r.querySelector('#lm-ativo').value === '1';
+        const link = r.querySelector('#lm-link').value.trim();
+        const dados = { vendedor: chave };
+        const mud = [];
+        if (metaTxt !== '' && Number(metaTxt) !== num(v.meta_mes)) {
+          const m = Number(metaTxt);
+          if (!Number.isInteger(m) || m < 0 || m > 500) return { erro: 'Meta do mês: número inteiro de 0 a 500.' };
+          dados.meta_mes = m; mud.push(`meta do mês <b>${fmt(m)}</b>`);
+        }
+        if (novoAtivo !== ativo) { dados.ativo = novoAtivo; mud.push(novoAtivo ? '<b>ativar</b>' : '<b>inativar</b>'); }
+        if (link !== String(v.link_cadastro || '')) {
+          if (link && !/^https:\/\/[^\s]+$/i.test(link)) return { erro: 'O link precisa começar com https:// e não ter espaços.' };
+          dados.link_cadastro = link; mud.push(link ? 'trocar o link oficial' : '<b>tirar</b> o link oficial');
+        }
+        if (!mud.length) return { erro: 'Nada mudou.' };
+        return { dados, resumo: `${esc(nomeVend(chave))}: ${mud.join(', ')}?` };
+      },
+      executar: (d) => api('lider_vendedor_ajustar', d).then((r) => { if (r.ok) CARGAS.vendedores(); return r; }),
+      sucesso: 'Vendedor ajustado',
+    });
+  },
   'definir-senha'(b) {
     const chave = b.dataset.id;
     janela({
@@ -672,6 +903,7 @@ document.addEventListener('change', (e) => {
   if (id === 'l-data-hoje' && e.target.value) { L.hoje.data = e.target.value; CARGAS.hoje(); }
   if (id === 'l-data-equipe' && e.target.value) { L.equipe.data = e.target.value; CARGAS.equipe(); }
   if (id === 'l-data-mapa' && e.target.value) trocarDataMapa(e.target.value);
+  if (id === 'l-mes' && /^\d{4}-\d\d$/.test(e.target.value)) { L.mes.mes = e.target.value; L.mes.r = null; CARGAS[L.aba](); }
   if (id === 'l-f-vend') { L.leads.vendedor = e.target.value; CARGAS.leads(); }
   if (id === 'l-f-status') { L.leads.status = e.target.value; CARGAS.leads(); }
 });

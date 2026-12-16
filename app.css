@@ -177,3 +177,62 @@ details.recolhe>summary{list-style:none;cursor:pointer;display:flex;align-items:
 details.recolhe>summary::-webkit-details-marker{display:none}
 details.recolhe[open]>summary .ic{transform:rotate(180deg)}
 .rascunho .ic{color:#5E6F65;font-size:20px}
+
+/* ---------- v0.6: Ruas perto, ficha do CTN, link oficial, indicação ---------- */
+.tag-ouro{background:#F6F9D9;color:#6B5A00;box-shadow:inset 0 0 0 1px #D9C46A}
+.resumo-portas{margin-top:12px;padding:14px 12px 12px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.rp-item b{display:block;font-size:24px;line-height:1.1}
+.rp-item span{font-size:12px;color:var(--cinza)}
+.rp-ouro b{color:#6B5A00}
+.rp-conta{grid-column:1/-1;font-size:12px;color:var(--cinza);border-top:1px solid #EEF1EB;padding-top:8px;margin-top:4px;line-height:1.35}
+.mapa-portas-card{margin-top:12px;padding:0;overflow:hidden}
+#mapa-portas{height:300px;background:#E6ECE2}
+.legenda-portas{display:flex;flex-wrap:wrap;gap:4px 12px;padding:10px 14px;font-size:12px;color:var(--cinza)}
+.legenda-portas span{display:inline-flex;align-items:center;gap:5px}
+.pp{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);flex:none;color:var(--verde);font-size:11px}
+.legenda-portas .pp{width:14px;height:14px;font-size:9px}
+.pp .ic{font-size:inherit;stroke-width:3}
+.pp-alvo{background:#C8F04D;box-shadow:0 0 0 2px #B8962E,0 1px 5px rgba(0,0,0,.3)}
+.pp-filiado{background:#2E8B57;color:#fff}
+.pp-nao_visitar{background:#9AA79F;color:#fff}
+.pp-batida.pp-alvo{background:#E9F5C2;box-shadow:0 0 0 2px #8BA33A}
+.pp-leaflet{background:none;border:0}
+.pp-leaflet .pp{width:22px;height:22px;font-size:13px}
+.rua-card{margin-top:10px;padding:0;overflow:hidden}
+.rua-topo{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:14px 16px 10px;min-height:56px}
+.rua-topo .tag{margin:0}
+.rua-nome{display:block;font-size:15.5px}
+.rua-cont{display:block;font-size:12.5px;color:var(--cinza);line-height:1.35;margin-top:2px}
+.prova{display:flex;align-items:center;gap:6px;margin:10px 16px 12px;padding:8px 10px;border-radius:12px;background:#E4F3E8;color:#14532D;font-size:13px;font-weight:600}
+.portas-da-rua{border-top:1px solid #EEF1EB}
+.porta-linha{display:flex;align-items:center;gap:10px;padding:10px 16px;min-height:56px;border-bottom:1px solid #F1F3EE}
+.porta-linha b{font-size:14px;display:block}
+.porta-linha .sub{font-size:12px}
+.aviso-link{border-radius:14px;padding:12px;background:#FFF0D2;color:#6B4600;font-size:13.5px;font-weight:600;text-align:center}
+.ultima-batida{margin-top:10px;font-size:13px;color:var(--cinza);display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap}
+.av-ouro{background:#F6F9D9;color:#6B5A00;box-shadow:inset 0 0 0 2px #D9C46A}.av-fil{background:#E4F3E8;color:#1D6B3C}.av-nao{background:#EEF1EB;color:#52645A}
+.dados-ctn{padding:4px 16px}
+.dado{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #F1F3EE;font-size:14px}
+.dado:last-child{border-bottom:0}
+.dado span{color:var(--cinza);flex:none}
+.dado b{text-align:right;font-weight:600;word-break:break-word}
+.dado b i{font-weight:400;color:#8A9A90}
+.cpf-linha{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.link-mini{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 10px;border-radius:10px;background:#EEF4EA;color:var(--verde);font-weight:700;font-size:13px}
+.cadastro-venda{display:flex;align-items:center;gap:10px;margin-top:12px;padding:12px 14px;font-size:13.5px;flex-wrap:wrap}
+.cadastro-venda .btn{width:auto;padding:0 16px}
+.cadastro-venda .aviso-link{flex:1 1 100%}
+
+/* v0.6 (14.11): 6 itens na barra (Meu dia · Carteira · Ruas do dia · + · Ruas perto · Eu) */
+.tab.t6{padding:0 4px;justify-content:space-between}
+.tab.t6>a{width:auto;flex:1;min-width:0;font-size:10.5px;line-height:1.1;text-align:center;padding:0 1px}
+.tab.t6>.fab{flex:none;margin-left:2px;margin-right:2px}
+.tab .tab-ic{position:relative;display:inline-flex}
+.tab .tab-ic em{position:absolute;top:-5px;right:-10px;min-width:17px;height:17px;border-radius:9px;background:#C8F04D;color:#0F3D2E;font-style:normal;font-size:10.5px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;box-shadow:0 0 0 2px #fff}
+.tag.t-at{background:#EEE6FA;color:#5B3A8A}
+.rd-cont{background:#0F3D2E;color:#fff;margin-top:14px;padding:16px 18px}
+.rd-cont .rd-k{font-size:12.5px;color:#B9D3C4}
+.rd-cont .rd-n{font-size:36px;font-weight:700;line-height:1.05}.rd-cont .rd-n span{font-size:16px;font-weight:500;color:#B9D3C4}
+.rd-cont .rd-n2{font-size:22px;font-weight:700}
+.rd-cont .rd-conta{font-size:12.5px;color:#DDEBE2;margin-top:8px}
+#mapa-rdia{height:300px;background:#E6ECE2}

@@ -7,13 +7,25 @@ import {
   E, iniciar, aoMudar, carteira, lead, ativos, pendentes, registrar, sincronizar, entrar, sair, mensagemLogin,
   checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, ehLider, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
   pedirArmazenamentoPersistente, definirPlataforma, quandoMudarRota, idFinal,
+  linkCadastro, montarIndicacao, RELACOES, normTipoVenda, online, ruasDoDia, guardarRuasDoDia,
 } from './estado.js';
+import { mensagemErro } from './api.js';
+import {
+  temPortas, portaPorMatricula, ruaDaMemoria, buscarPortas, buscarCpf, registrarPorta, registrarRua, leadDaPorta, RESULTADOS_PORTA,
+  buscarPortasRua, ruaCarregada,
+} from './portas.js';
+import {
+  UIP, telaPortas, telaPorta, htmlListaPortas, montarMapaPortas, desenharPortasNoMapa, soltarMapaPortas, htmlFolhaBater,
+  UIR, telaRuasDia, htmlListaRuasDia, montarMapaRuasDia, desenharRuasDiaNoMapa, soltarMapaRuasDia,
+} from './portas-tela.js';
+import { ruaDoItem, posicaoCasa } from './ruas.js';
 import {
   telaEntrar, telaDia, telaAnotar, telaCarteira, telaLead, telaEu, blocoQuando, proximosDias,
   telaVendaEscolha, telaVenda, listaVendaCarteira, cartaoRota,
 } from './telas.js';
 import {
   rotaDisponivel, iniciarRota, pararRota, estadoRota, pedirPermissoes, pedirIgnorarBateria, abrirConfigApp, enviarRotaAgora,
+  abrirLinkExterno, posicaoAtual,
 } from './nativo.js';
 import { iniciarLider, desenharLider } from './lider.js';
 import { htmlEndereco, ligarEndereco, camposEndereco, estadoDoLead } from './endereco.js';
@@ -68,6 +80,12 @@ function desenhar(trocouTela = false) {
   // Anotar lead: não redesenha por mudança de estado (perderia o que está sendo digitado).
   if (!trocouTela && rota.nome === 'anotar' && tela.dataset.tela === 'anotar') { atualizarTagFila(); return; }
   if (!trocouTela && rota.nome === 'venda' && rota.id && tela.dataset.tela === 'venda-form') { atualizarTagFila(); return; }
+  // v0.6 Ruas perto: mudança de estado só troca a lista e as marcas do mapa (não recria o mapa).
+  if (rota.nome !== 'portas') soltarMapaPortas();
+  if (!trocouTela && rota.nome === 'portas' && tela.dataset.tela === 'portas' && temPortas() && document.getElementById('mapa-portas')) { atualizarListaPortas(); return; }
+  // v0.6 Ruas do dia (14.11 item 6): o mesmo jeito
+  if (rota.nome !== 'ruas-dia') soltarMapaRuasDia();
+  if (!trocouTela && rota.nome === 'ruas-dia' && tela.dataset.tela === 'ruas-dia' && document.getElementById('mapa-rdia')) { atualizarListaRuasDia(); return; }
   if (!trocouTela && rota.nome === 'venda' && !rota.id && tela.dataset.tela === 'venda') {
     const lista = document.getElementById('lista-venda'); if (lista) lista.innerHTML = listaVendaCarteira(vendaBusca);
     return;
@@ -105,6 +123,20 @@ function desenhar(trocouTela = false) {
       } else tela.innerHTML = telaVendaEscolha(vendaBusca);
       break;
     }
+    case 'portas':
+      tela.innerHTML = telaPortas();
+      if (temPortas()) montarMapaPortas(abrirFichaPorta);
+      else if (DEMO && !UIP.etapa && !UIP.erro) setTimeout(buscarPortasAgora, 0);
+      break;
+    case 'ruas-dia':
+      tela.innerHTML = telaRuasDia();
+      if (document.getElementById('mapa-rdia')) montarMapaRuasDia(abrirFichaPorta);
+      setTimeout(carregarRuasDiaAgora, 0);
+      break;
+    case 'porta':
+      tela.innerHTML = telaPorta(rota.id);
+      if (DEMO && !temPortas() && !UIP.etapa) setTimeout(buscarPortasAgora, 0);
+      break;
     case 'mais':
       // + do sistema do líder (líder que vende): abre a escolha por cima do Meu dia
       history.replaceState(null, '', '#dia');
@@ -156,6 +188,8 @@ window.addEventListener('hashchange', (e) => {
   }
   fecharFolha(true);
   desenhar(true);
+  // 14.6: venda salva (ou visita perdida com contato) muda de tela: a pergunta "Indica alguém?" abre na tela nova.
+  if (indicacaoDepois) { const x = indicacaoDepois; indicacaoDepois = null; setTimeout(() => folhaIndicacao(x), 0); }
 });
 
 // Voltar do Android (gesto ou botão) com folha aberta: fecha a folha e fica na mesma tela.
@@ -350,17 +384,21 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
       c && c.insertAdjacentHTML('beforeend', '<div class="banner banner-ruim">Não deu para gravar no celular. Tente de novo; se continuar, feche e abra o app.</div>');
       return;
     }
+    // 14.6: visita com contato → "Indica alguém?" (pode pular). A folha da indicação ocupa o lugar da folha da visita.
+    const indicar = st.meio === 'visita' && st.falou === true;
     if (st.resultado === 'volto') {
-      fecharFolha();
+      if (indicar) folhaIndicacao(l); else fecharFolha();
       pedirPermissaoLembrete();
       toast(`Registrado · volta ${hora(data(st.q.voltar_em))}`);
     } else if (st.resultado === 'perdido') {
       toast('Registrado · lead perdido');
+      if (indicar) indicacaoDepois = l;
       irPara('#carteira');
     } else if (st.resultado === 'naoachei') {
       toast('Registrado · lead encerrado');
       irPara('#carteira');
-    } else { fecharFolha(); toast(st.meio === 'visita' ? 'Visita registrada' : 'Contato registrado'); }
+    } else if (indicar) { folhaIndicacao(l); toast('Visita registrada'); }
+    else { fecharFolha(); toast(st.meio === 'visita' ? 'Visita registrada' : 'Contato registrado'); }
   };
 
   abrirFolha('folha-visita', '<div id="visita-corpo"></div>', (f) => {
@@ -712,7 +750,7 @@ function formVenda(l) {
   const agora = new Date();
   const f = {
     leadId: l ? l.lead_id : uuid(), daCarteira: !!l, dataVenda: diaISO(agora), horaVenda: hora(agora), hoje: diaISO(agora),
-    nome: '', telefoneMascara: '', email: '', cpf: '', matricula: '', obs: '', canal: E.canal,
+    nome: '', telefoneMascara: '', email: '', cpf: '', matricula: '', obs: '', canal: E.canal, tipoVenda: 'nova',
     ruaTexto: '', rua: null, livre: false, bairro: '', numero: '', endAntes: 'null',
   };
   if (l) {
@@ -789,7 +827,7 @@ async function salvarVenda() {
     end = camposEndereco('v', f, { canal: f.canal, gps: f.daCarteira ? null : (f.gps || null) });
     if (end.erro) return erro(end.erro, end.foco);
   }
-  const campos = { lead_id: f.leadId, data_venda: dia, hora_venda: hr.padStart(5, '0'), nome, telefone: tel, canal: f.canal || 'Externo (rua)' };
+  const campos = { lead_id: f.leadId, data_venda: dia, hora_venda: hr.padStart(5, '0'), nome, telefone: tel, canal: f.canal || 'Externo (rua)', tipo_venda: normTipoVenda(f.tipoVenda) };
   if (email) campos.email = email.toLowerCase();
   if (cpf) campos.cpf = cpf;
   if (mat) campos.matricula = mat;
@@ -807,9 +845,12 @@ async function salvarVenda() {
   }
   if (end.sub) await lembrarSub(end.sub);
   const id = idFinal(f.leadId);
+  const corrigiu = !!f.corrigirSeq;
   vendaForm = null;
   await apagarRascunho('venda');
   toast('Venda lançada · aguardando CTN', 'trophy');
+  // 14.6: depois da venda, "Indica alguém?" (abre na ficha do lead, pode pular). Correção de venda recusada não pergunta.
+  if (!corrigiu) indicacaoDepois = lead(id) || { lead_id: id, nome, canal: campos.canal };
   location.replace(`#lead/${encodeURIComponent(id)}`);
 }
 
@@ -823,6 +864,7 @@ function abrirCorrecaoVenda(seq) {
     ...estadoDoLead(ev),
     nome: ev.nome || '', telefoneMascara: mascararTelefone(ev.telefone), email: ev.email || '', matricula: ev.matricula || '',
     cpf: ev.cpf ? mascararCpfDigitando(ev.cpf) : '', obs: ev.observacao || '', dataVenda: ev.data_venda, horaVenda: ev.hora_venda, canal: ev.canal || E.canal,
+    tipoVenda: normTipoVenda(ev.tipo_venda),
   };
   if (!ev.endereco && !ev.bairro && !ev.cep) Object.assign(vendaForm, { ruaTexto: '', rua: null, livre: false, bairro: '' });
   vendaForm.endAntes = 'corrigir'; // na correção o endereço que estiver no formulário vai inteiro
@@ -851,6 +893,212 @@ async function acaoRota(fn, texto) {
   if (r && r.ok === false && r.erro) toast(r.erro.mensagem || 'Não deu certo agora', 'alert-triangle');
   else if (texto) toast(texto);
   await atualizarRota();
+}
+
+// ---------- v0.6: Ruas perto e portas do CTN (14.2 a 14.4) ----------
+let gpsPortas = null; // última posição usada nas portas (vai no envelope gps da batida)
+function abrirFichaPorta(m) { irPara(`#porta/${encodeURIComponent(m)}`); }
+function atualizarListaPortas() {
+  if (rota.nome === 'ruas-dia') { atualizarListaRuasDia(); return; }
+  const el = document.getElementById('portas-lista');
+  if (!el) { desenhar(true); return; }
+  const rol = window.scrollY;
+  el.innerHTML = htmlListaPortas();
+  desenharPortasNoMapa();
+  window.scrollTo(0, rol);
+}
+function atualizarListaRuasDia() {
+  const el = document.getElementById('rdia-lista');
+  if (!el) { desenhar(true); return; }
+  const rol = window.scrollY;
+  el.innerHTML = htmlListaRuasDia();
+  desenharRuasDiaNoMapa();
+  window.scrollTo(0, rol);
+}
+/** Ruas do dia: busca as casas de cada rua mandada hoje (uma vez por rua; o servidor confere que a rua é do vendedor). */
+let demoRuasDiaPedidas = false;
+async function carregarRuasDiaAgora({ forcar = false } = {}) {
+  if (DEMO && !demoRuasDiaPedidas) {
+    demoRuasDiaPedidas = true;
+    const md = await import('./mapeamento-demo.js');
+    await guardarRuasDoDia(await md.ruasDoDiaDemo(String(E.sessao?.vendedor?.chave || 'TG99')));
+    if (rota.nome === 'ruas-dia') { desenhar(true); return; }
+  }
+  const faltam = ruasDoDia().map((x) => Number(x.r)).filter((r) => forcar || (!ruaCarregada(r) && !UIR.pedidas.has(r)));
+  if (!faltam.length) return;
+  UIR.etapa = 'casas'; UIR.erro = '';
+  for (const r of faltam) {
+    UIR.pedidas.add(r);
+    const resp = await buscarPortasRua(r);
+    if (!resp || !resp.ok) { UIR.erro = mensagemErro(resp) || 'Não deu para buscar as casas agora. Toque em atualizar.'; UIR.pedidas.delete(r); }
+  }
+  UIR.etapa = '';
+  if (rota.nome === 'ruas-dia') atualizarListaRuasDia();
+}
+async function atualizarRuasDia() {
+  if (UIR.etapa) return;
+  UIR.etapa = 'sync'; UIR.erro = '';
+  if (!DEMO && online()) await sincronizar('ruas-dia'); // o sync traz o ruas_do_dia de agora
+  UIR.etapa = '';
+  UIR.pedidas.clear();
+  await carregarRuasDiaAgora({ forcar: true });
+  if (rota.nome === 'ruas-dia') desenhar(true);
+}
+/** GPS para as portas: demonstração = ponto fixo; APK = ponto do serviço de rota (ou nativo); navegador = geolocation. */
+async function posicaoPortas() {
+  if (DEMO) return (await import('./demo.js')).CENTRO_DEMO;
+  return (await posicaoAtual()) || pegarGPS(10000);
+}
+async function buscarPortasAgora() {
+  if (UIP.etapa) return;
+  UIP.erro = ''; UIP.etapa = 'gps';
+  if (rota.nome === 'portas' || rota.nome === 'porta') desenhar(true);
+  const g = await posicaoPortas();
+  if (!g) {
+    UIP.etapa = ''; UIP.erro = 'Sem GPS agora. Ligue a localização do celular (local exato) e tente de novo.';
+    if (rota.nome === 'portas' || rota.nome === 'porta') desenhar(true);
+    return;
+  }
+  gpsPortas = g;
+  UIP.etapa = 'portas';
+  if (rota.nome === 'portas') desenhar(true);
+  const r = await buscarPortas(g);
+  UIP.etapa = '';
+  if (!r || !r.ok) UIP.erro = mensagemErro(r) || 'Não deu para buscar as portas agora. Tente de novo.';
+  else { UIP.abertas.clear(); UIP.abriuPrimeira = false; }
+  if (rota.nome === 'portas' || rota.nome === 'porta') desenhar(true); else desenhar(false);
+  if (DEMO && r && r.ok) abrirDemoPortas();
+}
+/** GPS em segundo plano enquanto a folha está aberta (a batida não espera o GPS). */
+function renovarGpsPortas() { if (!DEMO) posicaoPortas().then((g) => { if (g) gpsPortas = g; }); }
+
+/** Bater porta: 1 toque grava (Conversou abre o lead). alvo = {p} (porta do CTN) ou {fora:{r,cep,numero,rua,bairro,lat,lng}}. */
+function folhaBater(alvo) {
+  const { p, fora } = alvo;
+  const titulo = p ? `Nº ${p.num || 's/n'} · ${p.n || ''}` : `${fora.rua}, ${fora.numero}`;
+  const sub = p ? (p.rua || (ruaDaMemoria(p.r) || {}).rua || '') : 'fora da lista do CTN';
+  renovarGpsPortas();
+  abrirFolha('folha-bater', htmlFolhaBater(titulo, sub), (f) => {
+    let gravando = false;
+    f.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-acao="pt-res"]'); if (!b || gravando) return;
+      const res = b.dataset.v;
+      if (res === 'conversou') return folhaConversou(alvo);
+      gravando = true;
+      const dados = p ? { r: p.r, cep: p.cep, numero: p.num, m: p.m, resultado: res } : { r: fora.r, cep: fora.cep, numero: fora.numero, resultado: res };
+      const ev = await registrarPorta(dados, { gps: gpsPortas && gpsPortas.lat != null ? { lat: gpsPortas.lat, lng: gpsPortas.lng, precisao_m: gpsPortas.precisao_m ?? null } : null });
+      gravando = false;
+      if (ev.erro) { toast(ev.erro, 'alert-triangle'); return; }
+      fecharFolha();
+      toast(`Registrado · ${RESULTADOS_PORTA[res][0]}`, 'door');
+      desenhar(false);
+    });
+  });
+}
+
+/** Conversou: confirma nome/telefone/temperatura, cria o lead (origem porta) e abre a visita passo a passo no Resultado. */
+function folhaConversou(alvo) {
+  const { p, fora } = alvo;
+  const base = p || { m: '', n: '', tel: '', rua: fora.rua, num: fora.numero, bai: fora.bairro, cep: fora.cep, lat: fora.lat, lng: fora.lng, r: fora.r };
+  const st = { temperatura: '', autorizou: false };
+  abrirFolha('folha-conversou', `<h2>Conversou</h2><div class="sub">Confira os dados: o lead entra na sua carteira${p ? ' com a matrícula do CTN' : ''}.</div>
+<label class="lbl" for="pc-nome" style="display:block">Nome</label><div class="inp"><input id="pc-nome" autocapitalize="words" value="${esc(base.n || '')}" placeholder="Nome do cliente"></div>
+<label class="lbl" for="pc-tel" style="display:block">Telefone</label><div class="inp"><input id="pc-tel" type="tel" inputmode="numeric" value="${esc(mascararTelefone(base.tel || ''))}" placeholder="(11) 9____-____"></div>
+<div class="lbl">Temperatura</div>
+<div class="seg" role="group" aria-label="Temperatura">${[['quente', 'sq', 'Quente'], ['morno', 'sm', 'Morno'], ['frio', 'sf', 'Frio']].map(([k, c, t]) => `<button type="button" class="${c}" data-acao="pc-temp" data-v="${k}" aria-pressed="false">${k === 'quente' ? ic('flame') : ''} ${t}</button>`).join('')}</div>
+<button type="button" class="linha-chave" role="switch" aria-checked="false" data-acao="pc-aut"><span style="font-size:14px;line-height:1.3">Autorizou contato por WhatsApp e ligação</span><span class="chave" aria-hidden="true"></span></button>
+<div id="f-erro" role="alert"></div>
+<button type="button" class="btn b-lime" style="margin-top:12px" data-acao="pc-ok">${ic('clipboard-check')} Salvar e registrar a visita</button>`, (f) => {
+    const tel = f.querySelector('#pc-tel');
+    tel.addEventListener('input', () => { tel.value = mascararTelefone(tel.value); });
+    let gravando = false;
+    f.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-acao]'); if (!b) return;
+      if (b.dataset.acao === 'pc-temp') { st.temperatura = b.dataset.v; marcar(b.parentElement, b); return; }
+      if (b.dataset.acao === 'pc-aut') { st.autorizou = !st.autorizou; b.setAttribute('aria-checked', String(st.autorizou)); return; }
+      if (b.dataset.acao !== 'pc-ok' || gravando) return;
+      const rua = ruaDaMemoria(base.r);
+      const montado = leadDaPorta(base, rua, { nome: f.querySelector('#pc-nome').value, telefone: tel.value, temperatura: st.temperatura, autorizou: st.autorizou });
+      if (montado.erro) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(montado.erro)}</div>`; return; }
+      gravando = true;
+      const gps = gpsPortas && gpsPortas.lat != null ? { lat: gpsPortas.lat, lng: gpsPortas.lng, precisao_m: gpsPortas.precisao_m ?? null } : null;
+      // Telefone que já está na carteira: a batida vai para o lead que já existe (não cria outro).
+      const ja = carteira().find((l) => l.telefone === montado.campos.telefone && (l.status === 'ativo' || l.status === 'conflito'));
+      const leadId = ja ? ja.lead_id : montado.campos.lead_id;
+      if (!ja) await registrar('lead_novo', montado.campos, { gps });
+      const dados = p ? { r: p.r, cep: p.cep, numero: p.num, m: p.m } : { r: fora.r, cep: fora.cep, numero: fora.numero };
+      const ev = await registrarPorta({ ...dados, resultado: 'conversou', lead_id: leadId }, { gps });
+      if (ev.erro) { gravando = false; f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(ev.erro)}</div>`; return; }
+      const l = lead(leadId);
+      toast(ja ? 'Este telefone já estava na sua carteira' : 'Lead salvo · agora a visita');
+      if (l) folhaVisita(l, { passo: 'resultado', meio: 'visita', falou: true });
+      else fecharFolha();
+    });
+  });
+}
+
+/** Porta que não está no CTN: rua da lista (o contador precisa da rua certa) + número, depois o resultado. */
+function folhaPortaFora() {
+  const st = { ruaTexto: '', rua: null, livre: false, bairro: '', numero: '' };
+  renovarGpsPortas();
+  abrirFolha('folha-porta-fora', `<h2>Bater porta fora da lista</h2><div class="sub">Casa que não está no CTN: escolha a rua e digite o número.</div>
+${htmlEndereco('pf', st)}
+<div id="f-erro" role="alert"></div>
+<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="pf-ok">Continuar ${ic('chevron-right')}</button>`, (f) => {
+    ligarEndereco(f, 'pf', st, { gps: () => (gpsPortas && gpsPortas.lat != null ? gpsPortas : null) });
+    f.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-acao="pf-ok"]')) return;
+      const erro = (m, foco) => { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(m)}</div>`; const el = foco && f.querySelector(foco); el && el.focus(); };
+      if (!st.rua || st.rua.i == null) return erro('Escolha a rua na lista (o contador da rua precisa da rua certa).', '#pf-rua');
+      const numero = String(st.numero || '').trim();
+      if (!numero) return erro('Falta o número da casa.', '#pf-num');
+      const r = ruaDoItem(st.rua.i);
+      if (r == null) return erro('Escolha a rua na lista.', '#pf-rua');
+      const pos = posicaoCasa(st.rua.i, numero);
+      folhaBater({ fora: { r, cep: st.rua.cep || '', numero, rua: st.rua.nome, bairro: st.rua.bairro || '', lat: pos ? pos.lat : null, lng: pos ? pos.lng : null } });
+    });
+  });
+}
+
+// ---------- v0.6: Indicação na hora (14.6) ----------
+let indicacaoDepois = null; // lead de quem indicou, para abrir a pergunta depois de trocar de tela
+function folhaIndicacao(l) {
+  const st = { rel: '', ruaTexto: '', rua: null, livre: false, bairro: '', numero: '' };
+  abrirFolha('folha-indicacao', `<h2>Indica alguém?</h2><div class="sub">${esc(l.nome || 'O cliente')} conhece alguém que pode querer o Cartão? Pode pular.</div>
+<label class="lbl" for="in-nome" style="display:block">Nome</label><div class="inp"><input id="in-nome" autocapitalize="words" autocomplete="off" placeholder="Nome de quem foi indicado"></div>
+<label class="lbl" for="in-tel" style="display:block">Telefone</label><div class="inp"><input id="in-tel" type="tel" inputmode="numeric" placeholder="(11) 9____-____"></div>
+<div class="lbl">Relação</div>
+<div class="chips" role="group" aria-label="Relação com quem indicou">${RELACOES.map((r) => `<button type="button" class="chip" data-acao="in-rel" data-v="${esc(r)}" aria-pressed="false">${esc(r)}</button>`).join('')}</div>
+<details class="recolhe"><summary class="lbl">Endereço (opcional) ${ic('chevron-down')}</summary>${htmlEndereco('in', st)}</details>
+<div id="f-erro" role="alert"></div>
+<button type="button" class="btn b-lime" style="margin-top:12px" data-acao="in-salvar">${ic('user-share')} Salvar indicação</button>
+<button type="button" class="btn b-out" style="margin-top:8px" data-acao="in-pular">Pular</button>`, (f) => {
+    const tel = f.querySelector('#in-tel');
+    tel.addEventListener('input', () => { tel.value = mascararTelefone(tel.value); });
+    ligarEndereco(f, 'in', st, { gps: () => (gpsPortas && gpsPortas.lat != null ? gpsPortas : null) });
+    let gravando = false;
+    f.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-acao]'); if (!b) return;
+      if (b.dataset.acao === 'in-rel') { st.rel = st.rel === b.dataset.v ? '' : b.dataset.v; f.querySelectorAll('[data-acao="in-rel"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === st.rel))); return; }
+      if (b.dataset.acao === 'in-pular') { fecharFolha(); return; }
+      if (b.dataset.acao !== 'in-salvar' || gravando) return;
+      const erro = (m, foco) => { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(m)}</div>`; const el = foco && f.querySelector(foco); el && el.focus(); };
+      const canal = l.canal || E.canal || 'Externo (rua)';
+      let endereco = null;
+      if (String(st.ruaTexto || '').trim() || st.rua || st.livre) {
+        const end = camposEndereco('in', st, { canal, gps: null });
+        if (end.erro) return erro(end.erro, end.foco);
+        endereco = end.campos;
+      }
+      const m = montarIndicacao({ nome: f.querySelector('#in-nome').value, telefone: tel.value, relacao: st.rel, indicadoPor: l.lead_id, canal, endereco });
+      if (m.erro) return erro(m.erro, m.foco);
+      if (carteira().some((x) => x.telefone === m.campos.telefone && (x.status === 'ativo' || x.status === 'conflito'))) return erro('Este telefone já está na sua carteira.', '#in-tel');
+      gravando = true;
+      await registrar('lead_novo', m.campos);
+      fecharFolha();
+      toast('Indicação salva na sua carteira', 'user-share');
+    });
+  });
 }
 
 // ---------- Rascunho do Anotar e da Venda (I9) ----------
@@ -952,6 +1200,42 @@ const acoes = {
     b.lastElementChild.outerHTML = ic(form.opcionaisAbertos ? 'chevron-up' : 'chevron-down');
   },
   filtro(b) { carteiraUI.filtro = b.dataset.filtro; desenhar(); },
+  'tipo-venda'(b) { if (!vendaForm) return; vendaForm.tipoVenda = normTipoVenda(b.dataset.v); marcar(b.parentElement, b); },
+  async cadastrar() {
+    const u = linkCadastro();
+    if (!u) { toast('Peça ao líder o seu link oficial', 'info-circle'); return; }
+    if (DEMO) { toast('Demonstração: o link oficial não abre', 'info-circle'); return; }
+    const r = await abrirLinkExterno(u);
+    if (!r.aberto) toast('Não deu para abrir o link agora. Tente de novo.', 'alert-triangle');
+  },
+  'portas-buscar'() { return buscarPortasAgora(); },
+  'rd-abrir'(b) {
+    const r = Number(b.dataset.r);
+    if (UIR.abertas.has(r)) UIR.abertas.delete(r); else UIR.abertas.add(r);
+    atualizarListaRuasDia();
+  },
+  'rd-atualizar'() { return atualizarRuasDia(); },
+  'rua-abrir'(b) {
+    const r = Number(b.dataset.r);
+    if (UIP.abertas.has(r)) UIP.abertas.delete(r); else UIP.abertas.add(r);
+    atualizarListaPortas();
+  },
+  async 'rua-concluir'(b) {
+    const rua = ruaDaMemoria(b.dataset.r);
+    await registrarRua(b.dataset.r, true);
+    toast(`${rua ? rua.rua : 'Rua'} concluída`, 'flag');
+    atualizarListaPortas();
+  },
+  async 'rua-reabrir'(b) { await registrarRua(b.dataset.r, false); toast('Rua reaberta'); atualizarListaPortas(); },
+  bater(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaBater({ p }); },
+  'porta-fora'() { folhaPortaFora(); },
+  async 'ver-cpf'(b) {
+    b.disabled = true;
+    const r = await buscarCpf(b.dataset.m);
+    b.disabled = false;
+    if (!r || !r.ok) { toast(mensagemErro(r) || 'Não deu para ver o CPF agora.', 'alert-triangle'); return; }
+    desenhar(false);
+  },
   'abrir-busca'() {
     carteiraUI.buscaAberta = !carteiraUI.buscaAberta;
     if (!carteiraUI.buscaAberta) carteiraUI.busca = '';
@@ -1159,6 +1443,8 @@ function abrirDemo() {
   const q = new URLSearchParams(location.search);
   const abrir = q.get('abrir');
   if (abrir === 'mais') folhaMais();
+  if (abrir === 'indicacao') { const l = lead(q.get('lead') || '') || ativos()[0]; if (l) folhaIndicacao(l); }
+  if (abrir === 'porta-fora') folhaPortaFora();
   if (abrir === 'visita') {
     const l = lead(q.get('lead') || '') || ativos()[0];
     if (!l) return;
@@ -1170,6 +1456,17 @@ function abrirDemo() {
     if (passo === 'motivo') ini.resultado = 'perdido';
     folhaVisita(l, ini);
   }
+}
+
+/** Demonstração: ?abrir=bater&m=<matrícula> abre a folha da batida depois que as portas fictícias carregam. */
+let demoPortasAberta = false;
+function abrirDemoPortas() {
+  if (demoPortasAberta) return;
+  demoPortasAberta = true;
+  const q = new URLSearchParams(location.search);
+  if (q.get('abrir') === 'bater') { const p = portaPorMatricula(q.get('m') || ''); if (p) folhaBater({ p }); }
+  const r = q.get('rua');
+  if (r != null && ruaDaMemoria(r)) { UIP.abertas.clear(); UIP.abertas.add(Number(r)); atualizarListaPortas(); }
 }
 
 comecar();
