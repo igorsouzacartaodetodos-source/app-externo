@@ -195,6 +195,33 @@
 .lid .mini-k{background:#F6F8F3;border-radius:14px;padding:11px 13px}
 .lid .mini-k b{display:block;font-size:24px;font-weight:700;line-height:1.15;margin-top:3px}
 .lid .mini-k .s{font-size:11.5px;line-height:1.35}
+/* v0.6.4 (Igor 16/12: "mais vida ... sem ser chamativo"): um tom pastel por cartão, ícone em círculo tintado.
+   Texto sempre nos tons de texto (rótulo #4F5F56 ≥ 6:1, apoio #5E6F65 ≥ 4,7:1 em todos os tons); cor só no fundo e nas marcas. */
+.lid .t-areia{background:#FBF5E6}.lid .t-areia .mk-ic{background:#F2E4BE;color:#6B5114}
+.lid .t-menta{background:#EAF5EE}.lid .t-menta .mk-ic{background:#CBE6D5;color:#1E6B44}
+.lid .t-limao{background:#F4F9DF}.lid .t-limao .mk-ic{background:#E2F0AE;color:#43601A}
+.lid .t-lilas{background:#F3F1F8}.lid .t-lilas .mk-ic{background:#E2DEEE;color:#534A70}
+.lid .t-azul{background:#EDF2F6}.lid .t-azul .mk-ic{background:#D5E1EA;color:#33546A}
+.lid .mes-ind .mini-k,.lid .mk-par{padding:12px 14px 13px}
+.lid .mes-ind .mini-k .k,.lid .mk-par .k{color:#4F5F56}
+.mk-top{display:flex;align-items:center;gap:10px;margin-bottom:9px;min-height:32px}
+.lid .mk-top b{display:block;margin:0 auto 0 0;font-size:26px;font-weight:700;line-height:1;letter-spacing:-.3px;font-variant-numeric:tabular-nums;color:#14231B}
+.mk-ic{width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.mk-ic .ic{font-size:17px}
+.anel{flex:none;display:block;margin:-7px -6px -7px 0}
+.anel-t{font-size:11px;font-weight:700;fill:#14231B;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}
+.lid .mk-par{border-radius:14px}
+.lid .mk-par+.mk-par{margin-top:12px}
+.mk-par-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mk-sub .bk{margin-right:6px;vertical-align:1px}
+.bk-and{background:#6F8FA5}.bk-conc{background:#0F3D2E}.bk-vis{background:#A9CDB8}.bk-eleg{background:#2E8B57}
+.pb{display:flex;gap:2px;height:10px;margin-top:12px;border-radius:5px;overflow:hidden}
+.pb>span{display:block;height:10px;border-radius:3px;min-width:4px}
+.pb-and{background:#6F8FA5}.pb-conc{background:#0F3D2E}
+.pb.pb-trilha{display:block;background:#A9CDB8}
+.pb-eleg{background:#2E8B57;border-radius:5px !important}
+.lid .mk-par .s{margin-top:7px;font-size:12px}
+.lid .mk-par .s b{color:#14231B}
 /* como calculamos */
 .lid .mes-como{padding:10px 18px}
 .lid .mes-como dl{display:grid;grid-template-columns:minmax(160px,auto) 1fr;gap:6px 18px;margin:6px 0 6px;font-size:12.5px}

@@ -2,7 +2,7 @@
 // - Guarda o app no aparelho (cache com a versão no nome; ao trocar a versão, apaga os caches antigos).
 // - Chamadas à API (POST /api ou o Apps Script) vão SEMPRE pela rede: nunca entram no cache.
 // - Ao mudar qualquer arquivo do app, mudar CACHE aqui e VERSAO no config.js.
-const CACHE = 'cdt-externo-v0.6.2';
+const CACHE = 'cdt-externo-v0.6.4';
 const ARQUIVOS = [
   './', 'index.html', 'app.css', 'app.js', 'estado.js', 'telas.js', 'api.js', 'db.js', 'util.js', 'icones.js',
   'config.js', 'demo.js', 'lider.js', 'lider-demo.js', 'lider.css', 'ruas.js', 'endereco.js', 'ruas.json', 'manifest.webmanifest', 'icone.svg', 'icone-192.png', 'icone-512.png',

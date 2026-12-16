@@ -590,6 +590,41 @@ ${det('Indicações', v.indicacoes == null ? '—' : `${fmt(v.indicacoes)}${v.ve
 ${linhas || '<div class="vazio">Nenhum vendedor no mês.</div>'}</div>`;
 }
 
+/** Cartão pequeno de indicador (v0.6.4): tom pastel, ícone em círculo tintado com o número ao lado (números alinhados na linha), mini-visual opcional. */
+function miniK(tom, icone, rotulo, valor, sub, visual = '') {
+  return `<div class="mini-k ${tom}"><div class="mk-top"><span class="mk-ic">${ic(icone)}</span><b>${valor}</b>${visual}</div><div class="k">${rotulo}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+}
+/** Anel pequeno: indicações convertidas em venda ÷ indicações. Sem número de indicações, sem anel. */
+function anelConversao(conv, total) {
+  if (conv == null || !num(total)) return '';
+  const p = Math.max(0, Math.min(1, num(conv) / num(total)));
+  const R = 17; const C = 2 * Math.PI * R;
+  const txt = `${fmt(conv)} de ${fmt(total)} indicações convertidas em venda (${pct(p)})`;
+  return `<svg class="anel" viewBox="0 0 46 46" width="46" height="46" role="img" aria-label="${txt}"><title>${txt}</title>
+<circle cx="23" cy="23" r="${R}" fill="none" stroke="#BFDCCB" stroke-width="5"/>${p > 0 ? `<circle cx="23" cy="23" r="${R}" fill="none" stroke="#2E8B57" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 23 23)"/>` : ''}
+<text x="23" y="27" text-anchor="middle" class="anel-t">${pct(p)}</text></svg>`;
+}
+function subK(icone, rotulo, valor, chave) {
+  return `<div class="mk-sub"><div class="mk-top"><span class="mk-ic">${ic(icone)}</span><b>${valor}</b></div><div class="k"><i class="bk ${chave}" aria-hidden="true"></i>${rotulo}</div></div>`;
+}
+/** Ruas em andamento × concluídas no mês: as duas somam as ruas trabalhadas (barra empilhada com a conta escrita). */
+function parRuas(ru) {
+  const a = num(ru.em_andamento); const c = num(ru.concluidas_mes); const t = a + c;
+  const txtA = `${fmt(a)} em andamento`; const txtC = pl(c, 'concluída no mês', 'concluídas no mês');
+  const barra = t ? `<div class="pb" role="img" aria-label="Ruas: ${txtA} e ${txtC}">${a ? `<span class="pb-and" style="flex:${a}" title="${txtA}"></span>` : ''}${c ? `<span class="pb-conc" style="flex:${c}" title="${txtC}"></span>` : ''}</div>
+<div class="s">${txtA} + ${txtC} = <b>${pl(t, 'rua', 'ruas')}</b></div>` : '<div class="s">Nenhuma rua em andamento ou concluída no mês</div>';
+  return `<div class="mk-par t-azul"><div class="mk-par-g">${subK('road', 'Ruas em andamento', fmt(a), 'bk-and')}${subK('flag', 'Ruas concluídas no mês', fmt(c), 'bk-conc')}</div>${barra}</div>`;
+}
+/** Visitas do mês e, dentro delas, as feitas em ex-filiados elegíveis (barra de proporção). */
+function parVisitas(ru) {
+  const v = num(ru.portas_batidas_mes); const g = Math.min(num(ru.alvos_batidos_mes), v || num(ru.alvos_batidos_mes));
+  const p = v ? g / v : 0;
+  const txt = `${fmt(g)} de ${fmt(v)} visitas em ex-filiados elegíveis (${pct(p)})`;
+  const barra = v ? `<div class="pb pb-trilha" role="img" aria-label="${txt}"><span class="pb-eleg" style="width:${Math.round(p * 1000) / 10}%" title="${txt}"></span></div>
+<div class="s"><b>${fmt(g)} de ${fmt(v)}</b> visitas em ex-filiados elegíveis (${pct(p)})</div>` : '<div class="s">Nenhuma visita registrada no mês</div>';
+  return `<div class="mk-par t-menta"><div class="mk-par-g">${subK('door', 'Visitas registradas no mês', fmt(v), 'bk-vis')}${subK('user-check', 'Ex-filiados elegíveis visitados', fmt(ru.alvos_batidos_mes), 'bk-eleg')}</div>${barra}</div>`;
+}
+
 function corpoMes(st) {
   const D = dadosMes(st.r);
   const { e, vs, du, dp } = D;
@@ -605,15 +640,17 @@ ${medidorHero(e)}
   const projPct = e.projecao != null && metaE ? e.projecao / metaE : null;
   const proj = `<div class="card"><div class="k">Projeção do mês</div><div class="n">${e.projecao == null ? '—' : fmt(e.projecao)} <small>de ${fmt(metaE)}</small></div>
 <div class="s">${projPct == null ? 'Sem dias trabalhados no mês' : `${pct(projPct)} da meta${e.projecao < metaE ? ` · ${pl(metaE - e.projecao, 'venda abaixo', 'vendas abaixo')}` : ''}`}</div></div>`;
-  const lanc = `<div class="mini-k"><div class="k">Vendas lançadas aguardando confirmação no CTN</div><b>${fmt(e.lancadas_aguardando_ctn)}</b><div class="s">Não somadas às vendas nem à meta até a confirmação</div></div>`;
-  const ind = `<div class="mini-k"><div class="k">Indicações</div><b>${e.indicacoes == null ? '—' : fmt(e.indicacoes)}</b><div class="s">${e.vendas_de_indicacao == null ? 'Conversão ainda não informada pelo servidor' : pl(e.vendas_de_indicacao, 'convertida em venda', 'convertidas em venda')}</div></div>`;
-  const med = `<div class="mini-k"><div class="k">Média por dia trabalhado</div><b>${dec(e.media_dia)}</b><div class="s">${pl(e.dias_trabalhados, 'dia trabalhado', 'dias trabalhados')} (soma da equipe)</div></div>`;
-  const fal = `<div class="mini-k"><div class="k">Faltas no mês</div><b>${fmt(e.faltas)}</b><div class="s">Lançamento no detalhe de cada vendedor</div></div>`;
-  const outros = `<div class="card"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${lanc}${ind}${med}${fal}</div></div>`;
+  // v0.6.4 (Igor 16/12: "mais vida ... cores que combinem, sem ser chamativa"): um tom pastel por cartão, ícone em
+  // círculo tintado e mini-visual onde ajuda. Vendas lançadas continuam num cartão próprio, nunca somadas às vendas.
+  const lanc = miniK('t-areia', 'hourglass-high', 'Vendas lançadas aguardando confirmação no CTN', fmt(e.lancadas_aguardando_ctn), 'Separadas das vendas confirmadas: não somadas às vendas nem à meta até a confirmação');
+  const ind = miniK('t-menta', 'user-share', 'Indicações', e.indicacoes == null ? '—' : fmt(e.indicacoes),
+    e.vendas_de_indicacao == null ? 'Conversão ainda não informada pelo servidor' : pl(e.vendas_de_indicacao, 'convertida em venda', 'convertidas em venda'),
+    anelConversao(e.vendas_de_indicacao, e.indicacoes));
+  const med = miniK('t-limao', 'calendar-event', 'Média por dia trabalhado', dec(e.media_dia), `${pl(e.dias_trabalhados, 'dia trabalhado', 'dias trabalhados')} (soma da equipe)`);
+  const fal = miniK('t-lilas', 'calendar-x', 'Faltas no mês', fmt(e.faltas), 'Lançamento no detalhe de cada vendedor');
+  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${lanc}${ind}${med}${fal}</div></div>`;
   const ru = r.ruas;
-  const ruas = ru ? `<div class="card"><div class="lbl">Ruas e visitas</div>${ru.indisponivel ? '<div class="sub">Dados das ruas indisponíveis no momento.</div>' : `<div class="mini-g">
-<div class="mini-k"><div class="k">Ruas em andamento</div><b>${fmt(ru.em_andamento)}</b></div><div class="mini-k"><div class="k">Ruas concluídas no mês</div><b>${fmt(ru.concluidas_mes)}</b></div>
-<div class="mini-k"><div class="k">Visitas registradas no mês</div><b>${fmt(ru.portas_batidas_mes)}</b></div><div class="mini-k"><div class="k">Ex-filiados elegíveis visitados</div><b>${fmt(ru.alvos_batidos_mes)}</b><div class="s">Incluídos nas ${fmt(ru.portas_batidas_mes)} visitas</div></div></div>`}</div>` : '';
+  const ruas = ru ? `<div class="card mes-ruas"><div class="lbl">Ruas e visitas</div>${ru.indisponivel ? '<div class="sub">Dados das ruas indisponíveis no momento.</div>' : `${parRuas(ru)}${parVisitas(ru)}`}</div>` : '';
   // "As partes somam o total" (Igor 09/12): a conta inteira, recolhida
   const semMeta = vs.some((v) => !num(v.meta_mes) && num(v.vendas_mes));
   const conta = (rot, txt) => `<div><dt>${rot}</dt><dd>${txt}</dd></div>`;
@@ -629,6 +666,8 @@ ${conta('Projeção', `média por dia trabalhado × dias úteis do mês, menos f
 ${conta('Média por dia trabalhado', `${fmt(e.vendas_mes)} ÷ ${fmt(e.dias_trabalhados)} = ${dec(e.media_dia)}`)}
 ${conta('Vendas lançadas aguardando confirmação no CTN', `${esc(soma(vs, 'lancadas_aguardando_ctn', e.lancadas_aguardando_ctn))} (separadas: nunca somadas às vendas)`)}
 ${conta('Faltas', esc(soma(vs, 'faltas', e.faltas)))}
+${ru && !ru.indisponivel ? conta('Ruas', `${fmt(ru.em_andamento)} em andamento + ${fmt(ru.concluidas_mes)} concluídas no mês = ${fmt(num(ru.em_andamento) + num(ru.concluidas_mes))}`) : ''}
+${ru && !ru.indisponivel ? conta('Visitas', `${fmt(ru.alvos_batidos_mes)} em ex-filiados elegíveis + ${fmt(Math.max(0, num(ru.portas_batidas_mes) - num(ru.alvos_batidos_mes)))} nas demais residências = ${fmt(ru.portas_batidas_mes)}`) : ''}
 ${Array.isArray(r.producao_diaria) ? conta('Vendas por dia', `soma dos dias = ${fmt(r.producao_diaria.reduce((s, d) => s + num(d.total), 0))} · vendas confirmadas do mês = ${fmt(e.vendas_mes)}`) : ''}
 </dl></details>`;
   return `<div class="grid mes-a">${hero}${faltam}${proj}</div>
