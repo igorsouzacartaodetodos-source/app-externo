@@ -48,7 +48,7 @@ function L(nome, bairro, temperatura, diasParaVencer, extra = {}) {
     cpf_mascarado: extra.cpf_mascarado || '',
     autorizou_contato: extra.autorizou_contato ?? true,
     criado_em: em(12 - Math.min(venc, 10), 10),
-    historico: extra.historico || [{ em: em(10 - venc, 10, 5), tipo: 'lead_novo', texto: 'Abordagem na porta' }],
+    historico: extra.historico || [{ em: em(10 - venc, 10, 5), tipo: 'lead_novo', texto: 'Abordagem na residência' }],
   };
 }
 
@@ -60,8 +60,8 @@ export function dadosDemo() {
       lead_id: 'demo-maria', endereco: 'Rua das Flores, 120', voltar_em: hojeAs(10), voltar_tipo: 'visita',
       historico: [
         { em: em(1, 17, 40), tipo: 'agendar', texto: 'Visita marcada para hoje, 10:00' },
-        { em: em(3, 15, 20), tipo: 'contato', texto: 'Voltei, ninguém em casa' },
-        { em: em(7, 10, 5), tipo: 'lead_novo', texto: 'Abordagem na porta, gostou do plano · 3 dependentes' },
+        { em: em(3, 15, 20), tipo: 'contato', texto: 'Retorno realizado: morador ausente' },
+        { em: em(7, 10, 5), tipo: 'lead_novo', texto: 'Abordagem na residência: interesse no plano · 3 dependentes' },
       ],
     }),
     L('Ana R.', 'Parque Santo Antônio', 'quente', 6, { endereco: 'Rua Sete, 45', voltar_em: hojeAs(14), voltar_tipo: 'visita' }),
@@ -104,7 +104,7 @@ export function dadosDemo() {
       resumo: { vendas_confirmadas_mes: 11, vendas_confirmadas_semana: 4, vendas_aguardando_ctn: 2, fechou_aguardando_ctn: 2, meta_semana: 10, ativos: 24, teto: 30 },
       avisos: [
         { tipo: 'vence_logo', lead_id: 'demo-3', texto: 'Marcos C. vence em 2 dias úteis. Faça um contato.' },
-        { tipo: 'conflito', lead_id: 'demo-4', texto: 'Tânia M.: telefone anotado por outro vendedor. Aguardando o líder.' },
+        { tipo: 'conflito', lead_id: 'demo-4', texto: 'Tânia M.: telefone registrado por outro vendedor. Aguardando o líder.' },
       ],
       ultimo_sync: isoLocal(new Date(Date.now() - 3 * 60000)),
       bairros: ['Jardim Ângela', 'Capão Redondo', 'Piraporinha', 'Jardim São Luís'],
@@ -171,10 +171,10 @@ export async function montarPortasDemo(indice = null) {
         cpf_m: `•••.•••.•••-${cpf.slice(9)}`, alvo: false, fora: '', interna: '', ultima_batida: null, _cpf: cpf,
       };
       if (st === 'ex') {
-        if (k % 9 === 4) { p.fora = 'Em negociação com a vendedora Sílvia'; p.interna = 'Sílvia'; }
-        else if (k % 13 === 6) p.fora = 'Já refiliado';
+        if (k % 9 === 4) { p.fora = 'Em negociação com a equipe interna (Sílvia)'; p.interna = 'Sílvia'; }
+        else if (k % 13 === 6) p.fora = 'Refiliado (cadastro ativo com o mesmo CPF)';
         else p.alvo = true;
-      } else if (st === 'migrado') p.fora = 'Migrou para outra unidade';
+      } else if (st === 'migrado') p.fora = 'Migrado';
       daRua.push(p);
     }
     geradas.push({ rua, daRua, alvos: daRua.filter((p) => p.alvo) });
@@ -227,7 +227,7 @@ export async function responderPortasDemo(acao, d = {}) {
   }
   if (acao === 'portas_cpf') {
     const p = dados.portas.find((x) => x.m === d.m);
-    return p ? { ok: true, m: p.m, cpf: p._cpf } : { ok: false, erro: { codigo: 'fora_do_raio', mensagem: 'Esta porta não está no seu raio.' } };
+    return p ? { ok: true, m: p.m, cpf: p._cpf } : { ok: false, erro: { codigo: 'fora_do_raio', mensagem: 'Esta residência não está no raio da sua última consulta.' } };
   }
   return { ok: false, erro: { codigo: 'acao_desconhecida', mensagem: acao } };
 }

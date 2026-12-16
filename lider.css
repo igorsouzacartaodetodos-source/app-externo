@@ -107,13 +107,8 @@
 
 /* v0.6 (14.7): Mês e Ranking */
 .lid .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
-.lid .tab-mes{font-size:12.5px}.lid .tab-mes th{font-size:11px;white-space:normal;min-width:44px}.lid .tab-mes td,.lid .tab-mes th{padding-left:6px;padding-right:6px}
 .lid .btn-mini{min-height:34px;padding:0 10px;font-size:12.5px;width:auto}.lid .btn-mini .ic{font-size:16px}
 .lid .n .tag{font-size:12px;vertical-align:middle;margin-left:4px}
-.graf-prod{width:100%;height:auto;display:block;margin-top:4px}
-.leg-prod{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:#5E6F65;margin-top:6px}
-.leg-prod span{display:inline-flex;align-items:center;gap:6px}
-.leg-prod i{width:12px;height:12px;border-radius:3px;display:inline-block}
 .podio{display:flex;align-items:flex-end;justify-content:center;gap:14px;padding:8px 4px 0}
 .degrau{flex:1;max-width:190px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px}
 .degrau .av{margin:0 !important;width:54px;height:54px;border-radius:18px;font-size:18px}
@@ -125,6 +120,87 @@
 .d2 .pd-base{height:88px}
 .d3 .pd-base{height:64px}
 .d2 .pd-ic{color:#8A9A90}.d3 .pd-ic{color:#B0703A}
+
+/* v0.6.2: Mês no padrão dos painéis modernos (Igor 16/12). Só a paleta do app: verde-escuro #0F3D2E, verde #2E8B57,
+   verde-claro #9CC9AE/#CFE3D6, limão #C8F04D e os cinzas #5E6F65/#8A9A90/#E6ECE2. */
+.lid .mes-a{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);margin-bottom:14px}
+.lid .mes-b{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start;margin-bottom:14px}
+.lid .mes-c{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-bottom:14px}
+.lid .mes-n{font-size:40px;letter-spacing:-.5px}
+.lid .mes-hero .tag{background:#C8F04D;color:#0F3D2E}
+.lid .mes-hero .tag.t-q{background:#FDE3DF;color:#A8301F}.lid .mes-hero .tag.t-m{background:#FFF0D2;color:#8A5A00}.lid .mes-hero .tag.t-n{background:rgba(255,255,255,.14);color:#fff}
+.lid .mes-hs{color:#B9D3C4 !important;margin-top:10px}
+.lid .s-forte{color:#14231B;font-weight:700}
+.hero-med{position:relative;margin-top:14px;height:12px}
+.hm-trilha{height:12px;border-radius:6px;background:rgba(255,255,255,.16);overflow:hidden}
+.hm-trilha i{display:block;height:12px;border-radius:6px;background:#C8F04D}
+.hm-ref{position:absolute;top:-5px;width:2px;height:22px;margin-left:-1px;background:#fff;border-radius:1px}
+.hm-esc{position:relative;display:flex;justify-content:space-between;font-size:11.5px;color:#B9D3C4;margin-top:8px;min-height:16px}
+.hm-ref-t{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;color:#fff}
+.hm-ref-t b{font-weight:700}
+/* gráfico do mês */
+.lid .g-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:#5E6F65}
+.lid .g-leg span{display:inline-flex;align-items:center;gap:6px}
+.lk{display:inline-block;width:18px;height:0;border-top:2.5px solid #0F3D2E}
+.lk-esp{border-top:2px dashed #8A9A90}.lk-proj{border-top:2px dashed #2E8B57}
+.lk-dia{width:9px;height:9px;border:0;border-radius:2px;background:#9CC9AE}
+.lid .g-caixa{position:relative;margin-top:10px}
+.g-mes{display:block;max-width:100%;height:auto;overflow:visible;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}
+.g-mes .g-t{font-size:11px;fill:#5E6F65}
+.g-mes .g-v{font-size:12.5px;font-weight:700;fill:#14231B}
+.g-mes .g-pq{font-size:11px}
+.g-mes .g-tit{font-weight:700;text-transform:uppercase;letter-spacing:.4px}
+.g-mes .g-ch{opacity:0}
+.g-mes .g-hit{outline:none;cursor:default}
+.g-mes .g-hit:hover .g-ch,.g-mes .g-hit:focus .g-ch{opacity:.55}
+.lid .g-dica{position:absolute;z-index:5;pointer-events:none;background:#14231B;color:#fff;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 4px 14px rgba(15,61,46,.25);max-width:260px;white-space:normal}
+.lid .g-dica b{display:block;font-size:12.5px}
+.lid .mes-mais{margin-top:8px}
+.lid .mes-mais summary,.lid .mes-como summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#2E8B57;min-height:32px}
+.lid .mes-mais summary::-webkit-details-marker,.lid .mes-como summary::-webkit-details-marker,.lid .vb summary::-webkit-details-marker{display:none}
+.lid .mes-mais .ic,.lid .mes-como summary .ic{font-size:16px}
+.lid .tab-dias{font-size:12.5px;margin-top:4px}
+/* por vendedor: bullet */
+.bl-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:#5E6F65;margin:8px 0 2px}
+.bl-leg span{display:inline-flex;align-items:center;gap:5px}
+.bk{display:inline-block;width:12px;height:8px;border-radius:2px}
+.bk-real{background:#0F3D2E}.bk-proj{background:#9CC9AE}.bk-meta{background:#E6ECE2}
+.bk-ref{width:2px;height:12px;border-radius:1px;background:#14231B}
+.lid .vb{border-top:1px solid #F1F4EE}
+.lid .vb:first-of-type{border-top:0}
+.lid .vb summary{list-style:none;cursor:pointer;padding:12px 0 10px;display:block}
+.lid .vb summary:focus-visible{outline:2px solid #2E8B57;outline-offset:2px;border-radius:10px}
+.vb-l1{display:flex;align-items:center;gap:0}
+.vb-l1 .av{width:30px;height:30px;border-radius:10px;font-size:11.5px;margin-right:9px}
+.vb-pos{width:22px;font-size:12px;font-weight:700;color:#8A9A90;flex:none}
+.vb-nome{font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vb-num{font-size:12.5px;color:#5E6F65;white-space:nowrap;margin-left:8px}
+.vb-num b{font-size:17px;color:#14231B}
+.vb-l1 .ic{font-size:17px;color:#8A9A90;margin-left:6px;transition:transform .15s}
+.lid .vb[open] .vb-l1 .ic{transform:rotate(180deg)}
+.bl{position:relative;height:10px;margin:9px 0 0 61px;border-radius:5px}
+.bl>span{position:absolute;left:0;top:0;height:10px;border-radius:5px}
+.bl-meta{background:#E6ECE2}
+.bl-proj{background:#CFE3D6}
+.bl-real{background:#0F3D2E}
+.bl-ref{top:-4px !important;width:2px;height:18px !important;margin-left:-1px;border-radius:1px !important;background:#14231B}
+.vb-l3{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:8px 0 0 61px;font-size:12px;color:#5E6F65}
+.vb-l3 b{color:#14231B}
+.lid .vb-det{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:0 0 10px 61px;padding:10px 12px;background:#F6F8F3;border-radius:12px}
+.lid .vb-det dt{font-size:11.5px;color:#5E6F65}
+.lid .vb-det dd{font-size:14px;font-weight:700;margin:1px 0 0}
+.lid .vb-acoes{margin:0 0 12px 61px}
+/* outros números e ruas */
+.lid .mini-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.lid .mini-k{background:#F6F8F3;border-radius:14px;padding:11px 13px}
+.lid .mini-k b{display:block;font-size:24px;font-weight:700;line-height:1.15;margin-top:3px}
+.lid .mini-k .s{font-size:11.5px;line-height:1.35}
+/* como calculamos */
+.lid .mes-como{padding:10px 18px}
+.lid .mes-como dl{display:grid;grid-template-columns:minmax(160px,auto) 1fr;gap:6px 18px;margin:6px 0 6px;font-size:12.5px}
+.lid .mes-como dl>div{display:contents}
+.lid .mes-como dt{color:#5E6F65;font-weight:600}
+.lid .mes-como dd{margin:0;color:#14231B;font-variant-numeric:tabular-nums}
 
 @media (max-width:900px){
   .lid .gmapa{grid-template-columns:minmax(0,1fr)}
@@ -141,4 +217,12 @@
   .lid .g5,.lid .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lid .g2a,.lid .g2b,.lid .g2c,.lid .g3{grid-template-columns:minmax(0,1fr)}
   .lid .ficha{position:static;max-height:none}
+  .lid .mes-a{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lid .mes-a .mes-hero{grid-column:1/-1}
+  .lid .mes-b,.lid .mes-c{grid-template-columns:minmax(0,1fr)}
+  .lid .mes-n{font-size:34px}
+  .lid .mes-a .n{font-size:28px}
+  .lid .mes-como dl{grid-template-columns:minmax(0,1fr)}
+  .lid .mes-como dd{margin-bottom:6px}
+  .bl,.vb-l3,.lid .vb-det,.lid .vb-acoes{margin-left:0}
 }

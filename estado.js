@@ -60,7 +60,7 @@ export const normTipoVenda = (t) => (t === 'migracao' ? 'migracao' : 'nova');
 /** 14.6: relação de quem indicou com a pessoa indicada. */
 export const RELACOES = ['Vizinho', 'Parente', 'Amigo', 'Colega de trabalho', 'Outro'];
 /** 14.3: resultado da batida de porta, para o histórico. */
-const TEXTO_PORTA = { ninguem: 'Ninguém atendeu', sem_interesse: 'Não tem interesse', conversou: 'Conversou', ja_filiado: 'Já é filiado', nao_existe: 'Número não existe' };
+const TEXTO_PORTA = { ninguem: 'Sem atendimento', sem_interesse: 'Sem interesse', conversou: 'Atendimento realizado', ja_filiado: 'Já filiado', nao_existe: 'Endereço inexistente' };
 const TEXTO_RECUSA = {
   telefone_invalido: 'Telefone inválido',
   sem_lead_id: 'Venda sem identificação do cliente',
@@ -72,7 +72,7 @@ const TEXTO_RECUSA = {
   lead_ja_encerrado: 'Este cliente já foi encerrado ou confirmado',
   lead_de_outro: 'Este lead é de outro vendedor',
   lead_nao_existe: 'Este lead não existe no servidor',
-  resultado_invalido: 'Resultado da batida inválido',
+  resultado_invalido: 'Resultado da visita inválido',
   rua_invalida: 'Rua inválida',
 };
 export const textoRecusa = (m) => TEXTO_RECUSA[m] || (m ? String(m).replace(/_/g, ' ') : 'Recusado pelo servidor');
@@ -152,13 +152,13 @@ export const recusados = () => E.fila.filter((e) => e._status === 'recusado');
 // ---------- carteira = servidor + fila ----------
 export function textoEvento(ev) {
   switch (ev.tipo) {
-    case 'lead_novo': return 'Lead anotado';
+    case 'lead_novo': return 'Lead registrado';
     case 'contato': return `${MEIOS[ev.meio] || 'Contato'} · ${ev.falou ? 'com contato' : 'sem contato'}${ev.obs ? ` · ${ev.obs}` : ''}`;
     case 'cheguei': return 'Chegada no endereço';
     case 'agendar': return `Retorno marcado: ${quandoCurto(ev.voltar_em)} · ${(MEIOS[ev.voltar_tipo] || '').toLowerCase()}`;
     case 'temperatura': return `Temperatura: ${TEMPS[ev.temperatura] || ev.temperatura}`;
     case 'venda': return `Venda lançada${ev.tipo_venda === 'migracao' ? ' (migração)' : ''} · aguardando CTN${ev.matricula ? ` · matrícula ${ev.matricula}` : ''}`;
-    case 'porta': return `Porta batida · ${TEXTO_PORTA[ev.resultado] || ev.resultado}${ev.numero ? ` · nº ${ev.numero}` : ''}`;
+    case 'porta': return `Visita registrada · ${TEXTO_PORTA[ev.resultado] || ev.resultado}${ev.numero ? ` · nº ${ev.numero}` : ''}`;
     case 'rua_concluida': return 'Rua concluída';
     case 'rua_reaberta': return 'Rua reaberta';
     case 'desfecho':
@@ -339,19 +339,19 @@ export async function corrigirLeadNovo(seq, campos, remover = []) {
 
 // ---------- login / sessão ----------
 const MSG_LOGIN = {
-  senha_errada: 'Senha errada. Confira e tente de novo.',
+  senha_errada: 'Senha incorreta. Confira e tente novamente.',
   sem_senha: 'Seu líder ainda não criou sua senha. Peça a ele.',
   vendedor_inativo: 'Esta chave não está ativa. Fale com seu líder.',
   aparelho_diferente: 'Este celular não está liberado. Peça ao seu líder.',
-  token_expirado: 'Sua sessão venceu. Digite a senha de novo.',
+  token_expirado: 'Sua sessão expirou. Digite a senha novamente.',
   sem_rede: 'Sem internet. Para entrar precisa de sinal.',
-  ocupado: 'O servidor está ocupado. Tente de novo em instantes.',
+  ocupado: 'O servidor está ocupado. Tente novamente em instantes.',
 };
 // Vale a mensagem do servidor quando houver (ex.: 5 senhas erradas = esperar 15 min); aparelho diferente usa sempre o texto combinado.
 export const mensagemLogin = (resp) => {
   const cod = codigoErro(resp);
   if (cod === 'aparelho_diferente' || cod === 'sem_rede') return MSG_LOGIN[cod];
-  return mensagemErro(resp) || MSG_LOGIN[cod] || 'Não deu para entrar. Tente de novo.';
+  return mensagemErro(resp) || MSG_LOGIN[cod] || 'Não foi possível entrar. Tente novamente.';
 };
 
 export async function entrar(chave, senha) {
@@ -477,7 +477,7 @@ export async function checarTelefone(telefone) {
  */
 export async function chamarServidor(acao, dados = {}, opcoes = {}) {
   if (!E.sessao) return { ok: false, erro: { codigo: 'sem_sessao', mensagem: 'Entre na sua conta primeiro.' } };
-  if (E.precisaSenha) return { ok: false, erro: { codigo: 'token_expirado', mensagem: 'Sua sessão venceu. Digite a senha de novo.' } };
+  if (E.precisaSenha) return { ok: false, erro: { codigo: 'token_expirado', mensagem: 'Sua sessão expirou. Digite a senha novamente.' } };
   if (!online()) return { ok: false, erro: { codigo: 'sem_rede', mensagem: 'Sem internet agora. Esta tela precisa de sinal.' } };
   const pedido = { token: E.sessao.token, ...dados };
   if (E.plataforma) pedido.plataforma = E.plataforma;
@@ -528,15 +528,15 @@ export async function sincronizar(origem = '') {
       const resp = await chamar('sync', pedido, { timeoutMs: 60000 });
       if (!resp.ok) {
         const cod = codigoErro(resp);
-        if (cod === 'token_expirado') { await pedirSenha(); E.ultimoErro = 'Sessão venceu. Digite a senha de novo.'; return; }
+        if (cod === 'token_expirado') { await pedirSenha(); E.ultimoErro = 'Sessão expirada. Digite a senha novamente.'; return; }
         if (cod === 'ocupado') {
-          E.ultimoErro = 'Servidor ocupado. Tentando de novo.';
+          E.ultimoErro = 'Servidor ocupado. Uma nova tentativa será feita.';
           clearTimeout(tentarDeNovo);
           tentarDeNovo = setTimeout(() => sincronizar('ocupado'), 15000);
           return;
         }
         // dados_invalidos, pedido_invalido, planilha_mudou, interno...: nada sai da fila; tenta no próximo ciclo.
-        E.ultimoErro = mensagemErro(resp) || 'Não deu para enviar agora. Tentamos de novo.';
+        E.ultimoErro = mensagemErro(resp) || 'Não foi possível enviar agora. Uma nova tentativa será feita.';
         return;
       }
       const progresso = await aplicarResultados(lote, resp.resultados || []);
@@ -575,8 +575,8 @@ export async function sincronizar(origem = '') {
 function avisoCpf(locais, leadId, motivo) {
   const resto = locais.filter((a) => a.lead_id !== leadId);
   const nome = (lead(leadId) || {}).nome || 'um lead';
-  if (/cpf_nao_gravado/.test(motivo)) resto.push({ tipo: 'cpf_nao_gravado', lead_id: leadId, texto: `O CPF de ${nome} não foi gravado. Abra a ficha e anote de novo.` });
-  else if (/cpf_invalido_descartado/.test(motivo)) resto.push({ tipo: 'cpf_nao_gravado', lead_id: leadId, texto: `O CPF de ${nome} veio inválido e foi descartado. Confira e anote de novo.` });
+  if (/cpf_nao_gravado/.test(motivo)) resto.push({ tipo: 'cpf_nao_gravado', lead_id: leadId, texto: `O CPF de ${nome} não foi gravado. Abra a ficha e registre novamente.` });
+  else if (/cpf_invalido_descartado/.test(motivo)) resto.push({ tipo: 'cpf_nao_gravado', lead_id: leadId, texto: `O CPF de ${nome} veio inválido e foi descartado. Confira e registre novamente.` });
   return resto.slice(-20);
 }
 

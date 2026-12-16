@@ -91,12 +91,12 @@ function criar() {
       venda_em: st === 'venda' ? diasAtras(0, 9 + (i % 5), 40) : '',
       historico: [
         { em: diasAtras(10 - dias, 15, 20), tipo: 'contato', texto: 'Visita: falou com o cliente' },
-        { em: diasAtras(12 - (i % 6), 9, 30), tipo: 'lead_novo', texto: 'Lead anotado na porta' },
+        { em: diasAtras(12 - (i % 6), 9, 30), tipo: 'lead_novo', texto: 'Lead registrado na visita' },
       ],
     };
     if (i === 9) l.tipo_venda = 'migracao';
     if (i === 6) l.origem = 'porta';
-    if (st === 'conflito') l.historico.unshift({ em: diasAtras(1, 11, 5), tipo: 'conflito', texto: 'Mesmo telefone anotado por Tânia (TG82)' });
+    if (st === 'conflito') l.historico.unshift({ em: diasAtras(1, 11, 5), tipo: 'conflito', texto: 'Mesmo telefone registrado por Tânia (TG82)' });
     return l;
   });
   const alertas = [
@@ -124,6 +124,10 @@ function diasUteisDoMes(mes) {
 function camposMes(vendedores, data) {
   const mes = periodoDe('mes', data);
   const du = mes.dias_uteis; const dp = mes.dias_uteis_passados;
+  // como o servidor: os dias úteis que ainda dá para vender contam hoje (se a consulta é de hoje e hoje é dia útil)
+  const hojeConta = data === dataTxt(new Date()) && util(mes.ref) && dp > 0 ? 1 : 0;
+  const rest = Math.max(0, du - dp + hojeConta);
+  mes.dias_uteis_restantes = rest;
   const dias = diasUteisDoMes(mes);
   const passados = dias.slice(0, dp);
   const producao = dias.slice(0, dp).map((d) => ({ data: d, total: 0, por_vendedor: {} }));
@@ -140,7 +144,7 @@ function camposMes(vendedores, data) {
     Object.assign(o, {
       meta_mes: meta, vendas_mes: vendas, atingimento: meta ? r1((vendas / meta) * 100) : null, referencia_ate_hoje: meta ? ref : null,
       situacao: meta ? (vendas >= ref ? 'acima' : vendas >= 0.85 * ref ? 'no_ritmo' : 'abaixo') : null,
-      faltam, ritmo_necessario: meta && du - dp > 0 ? r1(faltam / (du - dp)) : null, media_dia: r1(media), dias_trabalhados: trab,
+      faltam, ritmo_necessario: !meta ? null : !faltam ? 0 : rest > 0 ? r1(faltam / rest) : null, media_dia: r1(media), dias_trabalhados: trab,
       faltas: faltasV.length, projecao: Math.round(media * Math.max(0, du - faltasV.length)),
       lancadas_aguardando_ctn: estado.leads.filter((l) => l.status === 'venda' && l.vendedor === v.chave).length,
       migracoes: MIGRACOES_MES[i], indicacoes: INDICACOES_MES[i], vendas_de_indicacao: VENDAS_INDICACAO_MES[i],
@@ -194,12 +198,13 @@ function painel(periodo = 'dia', data) {
       situacao: equipe.vendas_mes >= ref ? 'acima' : equipe.vendas_mes >= 0.85 * ref ? 'no_ritmo' : 'abaixo',
       faltam: Math.max(0, equipe.meta_mes - equipe.vendas_mes), media_dia: equipe.dias_trabalhados ? r1(equipe.vendas_mes / equipe.dias_trabalhados) : 0,
     });
-    equipe.ritmo_necessario = du - dp > 0 ? r1(equipe.faltam / (du - dp)) : null;
+    const rest = m6.mes.dias_uteis_restantes;
+    equipe.ritmo_necessario = !equipe.faltam ? 0 : rest > 0 ? r1(equipe.faltam / rest) : null;
   }
   const { ref, ...periodoOut } = per;
   return {
     ok: true, periodo: periodoOut, equipe, vendedores,
-    ...(m6 ? { ranking: m6.ranking, producao_diaria: m6.producao, ruas: { em_andamento: 7, concluidas_mes: 3, alvos_batidos_mes: 48, portas_batidas_mes: 112 } } : {}),
+    ...(m6 ? { ranking: m6.ranking, producao_diaria: m6.producao, mes: { inicio: m6.mes.inicio, fim: m6.mes.fim, dias_uteis: m6.mes.dias_uteis, dias_uteis_passados: m6.mes.dias_uteis_passados, dias_uteis_restantes: m6.mes.dias_uteis_restantes }, ruas: { em_andamento: 7, concluidas_mes: 3, alvos_batidos_mes: 48, portas_batidas_mes: 112 } } : {}),
     alertas_abertos: estado.alertas.filter((a) => a.status === 'aberto').length, servidor_em: isoLocal(),
     _mes: { dias_uteis: mes.dias_uteis, dias_uteis_passados: mes.dias_uteis_passados },
   };
@@ -238,7 +243,7 @@ export async function responderDemo(acao, d = {}) {
     case 'lider_mapa': return mapaDemo(d.data);
     case 'lider_confirmar_venda':
       if (!lead) return erro('lead_nao_existe', 'Lead não encontrado.');
-      if (!['venda', 'ativo'].includes(lead.status)) return erro('status_invalido', 'Só dá para confirmar lead ativo ou com venda lançada.');
+      if (!['venda', 'ativo'].includes(lead.status)) return erro('status_invalido', 'Só é possível confirmar lead ativo ou com venda lançada.');
       Object.assign(lead, { status: 'venda_confirmada', venda_data_ctn: d.data_ctn, matricula: d.matricula });
       lead.historico.unshift({ em: isoLocal(), tipo: 'venda_confirmada', texto: `Venda confirmada no CTN (${d.data_ctn}) por L90` });
       return { ok: true };
@@ -255,9 +260,9 @@ export async function responderDemo(acao, d = {}) {
       return { ok: true };
     case 'lider_recusar_venda':
       if (!lead) return erro('lead_nao_existe', 'Lead não encontrado.');
-      if (lead.status === 'venda_confirmada') return erro('status_invalido', 'Venda já confirmada no CTN não se recusa.');
-      if (lead.status !== 'venda') return erro('status_invalido', 'Só dá para recusar venda lançada.');
-      if (!String(d.motivo || '').trim()) return erro('motivo_obrigatorio', 'Escreva o motivo.');
+      if (lead.status === 'venda_confirmada') return erro('status_invalido', 'Venda já confirmada no CTN não pode ser recusada.');
+      if (lead.status !== 'venda') return erro('status_invalido', 'Só é possível recusar venda lançada.');
+      if (!String(d.motivo || '').trim()) return erro('motivo_obrigatorio', 'Informe o motivo.');
       Object.assign(lead, { status: 'ativo', desfecho: '', venda_em: '', matricula: '' });
       lead.historico.unshift({ em: isoLocal(), tipo: 'venda_recusada', texto: `Venda recusada pelo líder: ${String(d.motivo).trim()}` });
       return { ok: true };

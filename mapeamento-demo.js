@@ -16,7 +16,8 @@ const NOMES = ['Maria', 'José', 'Francisca', 'Antônio', 'Luiza', 'Paulo', 'San
 const SOBRENOMES = ['Silva', 'Santos', 'Oliveira', 'Souza', 'Lima', 'Pereira', 'Costa', 'Rodrigues', 'Almeida', 'Nascimento', 'Ferreira',
   'Barbosa', 'Moreira', 'Teixeira', 'Mendes', 'Farias', 'Prado', 'Sales', 'Brito', 'Moura', 'Aguiar', 'Duarte', 'Queiroz', 'Campos'];
 const MOTIVOS = ['Inadimplência', 'Inadimplência', 'Pediu cancelamento', 'Não usava os serviços', 'Insatisfação', 'Achou caro'];
-const FORA = ['Já refiliado', 'Mudança de residência', 'Falecimento', 'Em negociação com a vendedora Sílvia'];
+// Mesmos textos que o portas.py grava em `fora` (vocabulário 14.12)
+const FORA = ['Refiliado (cadastro ativo com o mesmo CPF)', 'Motivo da desfiliação: Mudança de residência', 'Motivo da desfiliação: Falecimento', 'Em negociação com a equipe interna (Sílvia)'];
 const PAGAMENTOS = ['Boleto', 'Cartão de crédito', 'Débito em conta', 'Pix'];
 const RESULTADOS = ['ninguem', 'ninguem', 'sem_interesse', 'ninguem', 'conversou', 'sem_interesse', 'ja_filiado', 'ninguem', 'nao_existe'];
 const CENTRO = { MB: { lat: -23.6720, lng: -46.7620 }, PA: { lat: -23.8200, lng: -46.7300 } };
@@ -313,10 +314,11 @@ function passaServidor(p, f, retornos) {
   }
   return true;
 }
-const COLUNAS_EXCEL = ['Matrícula', 'Nome', 'Situação', 'Porta de ouro', 'Mensalidade em atraso', 'Por que não é alvo', 'Rua', 'Número', 'Complemento', 'Bairro', 'CEP', 'Filiação', 'Desfiliação', 'Motivo da desfiliação', 'Meses filiado', 'Dependentes', 'Forma de pagamento', 'Última batida', 'Resultado da batida', 'Quem bateu'];
+// Iguais ao EXCEL_COLUNAS do servidor (Code.gs, vocabulário 14.12)
+const COLUNAS_EXCEL = ['Matrícula', 'Nome', 'Situação', 'Ex-filiado elegível', 'Mensalidade em atraso', 'Motivo de não elegibilidade', 'Rua', 'Número', 'Complemento', 'Bairro', 'CEP', 'Filiação', 'Desfiliação', 'Motivo da desfiliação', 'Meses filiado', 'Dependentes', 'Forma de pagamento', 'Última visita', 'Resultado da visita', 'Vendedor da visita'];
 const ST_TXT = { filiado: 'Filiado', ex: 'Ex-filiado', migrado: 'Migrado' };
-const RES_TXT = { ninguem: 'Ninguém atendeu', sem_interesse: 'Não tem interesse', conversou: 'Conversou', ja_filiado: 'Já é filiado', nao_existe: 'Número não existe' };
-const linhaExcel = (p) => [p.m, p.n, ST_TXT[p.st] || p.st, p.alvo ? 'Sim' : 'Não', p.st === 'filiado' && p.atraso ? 'Sim' : '', p.alvo || p.st === 'filiado' ? '' : p.fora || 'Fora da lista de alvos',
+const RES_TXT = { ninguem: 'Sem atendimento', sem_interesse: 'Sem interesse', conversou: 'Atendimento realizado', ja_filiado: 'Já filiado', nao_existe: 'Endereço inexistente' };
+const linhaExcel = (p) => [p.m, p.n, ST_TXT[p.st] || p.st, p.alvo ? 'sim' : 'não', p.atraso ? 'sim' : 'não', p.fora || '',
   p.rua, p.num, p.comp || '', p.bai, p.cep || '', p.fil || '', p.des || '', p.mot || '', p.meses ?? '', p.dep ?? '', p.pag || '',
   p.ultima_batida ? String(p.ultima_batida.em).slice(0, 10) : '', p.ultima_batida ? RES_TXT[p.ultima_batida.resultado] || p.ultima_batida.resultado : '', p.ultima_batida ? p.ultima_batida.vendedor_nome || '' : ''];
 
@@ -363,7 +365,7 @@ export async function responderVendedorMapeamento(acao, d = {}, vendedor = 'TG99
       const p = portasDaRua(U, U.porR.get(r)).find((q) => q.m === d.m);
       if (p) return { ok: true, m: p.m, cpf: p._cpf };
     }
-    return erro('fora_do_raio', 'Esta porta não está no seu raio nem nas suas ruas do dia.');
+    return erro('fora_do_raio', 'Esta residência não está no raio da sua última consulta nem nas suas ruas do dia.');
   }
   if (acao === 'ruas_do_dia') return { ok: true, ruas_do_dia: await ruasDoDiaDemo(vendedor) };
   return erro('acao_desconhecida', acao);
@@ -373,7 +375,7 @@ export async function responderVendedorMapeamento(acao, d = {}, vendedor = 'TG99
 export async function responderLiderMapeamento(acao, d = {}, { unidadeLider = "M'Boi Mirim", vendedores = [] } = {}) {
   const gestao = /^todas$/i.test(String(unidadeLider));
   const pedida = gestao ? (d.unidade || 'TODAS') : unidadeLider;
-  if (!gestao && d.unidade && subDe(d.unidade) !== subDe(unidadeLider)) return erro('negado', 'Você vê só a sua unidade.');
+  if (!gestao && d.unidade && subDe(d.unidade) !== subDe(unidadeLider)) return erro('negado', 'Acesso restrito à sua unidade.');
   const U = await unidadeDemo(pedida); if (!U) return erro('sem_ruas', 'Lista de ruas indisponível agora.');
   iniciarRuasDia(await unidadeDemo('MB'));
   const agora = isoLocal();
@@ -407,10 +409,10 @@ export async function responderLiderMapeamento(acao, d = {}, { unidadeLider = "M
       if (lf.erro) return erro('dados_invalidos', `Filtro inválido: ${lf.erro}.`);
       let ruas;
       const r = d.r === '' || d.r == null ? null : Number(d.r);
-      if (r != null) { const x = U.porR.get(r); if (!x) return erro('rua_sem_portas', 'Nenhuma porta do CTN nesta rua.'); ruas = [x]; }
+      if (r != null) { const x = U.porR.get(r); if (!x) return erro('rua_sem_portas', 'Nenhuma residência do CTN nesta rua.'); ruas = [x]; }
       else if (d.bairro) { ruas = U.ruas.filter((x) => normalizar(x.bairro) === normalizar(d.bairro)); if (!ruas.length) return erro('bairro_sem_portas', 'Bairro não encontrado na sua unidade.'); }
       else if (acao === 'lider_portas_excel') ruas = U.ruas;
-      else return erro('dados_invalidos', 'Mande r ou bairro.');
+      else return erro('dados_invalidos', 'Informe r ou bairro.');
       const todas = ruas.flatMap((x) => portasDaRua(U, x));
       const ret = new Set(ruas.length < 400 ? ruas.flatMap((x) => retornosDaRua(U, x)).map((t) => String(t.numero)) : []);
       const numero = (p) => parseInt(String(p.num).replace(/\D/g, ''), 10) || 1e9;
@@ -435,7 +437,7 @@ export async function responderLiderMapeamento(acao, d = {}, { unidadeLider = "M
       const seq = Number(m.replace(/\D/g, '')) - 100000000;
       const x = U.porR.get(Math.floor(seq / 1000));
       const p = x && portasDaRua(U, x).find((q) => q.m === m);
-      if (!p) return erro('porta_nao_existe', 'Matrícula não encontrada nas portas.');
+      if (!p) return erro('porta_nao_existe', 'Matrícula não encontrada no mapeamento.');
       const chave = (nome) => (vendedores.find((v) => v.nome === nome) || {}).chave || '';
       const batidas = p.ultima_batida ? [{ em: p.ultima_batida.em, resultado: p.ultima_batida.resultado, vendedor: chave(p.ultima_batida.vendedor_nome), vendedor_nome: p.ultima_batida.vendedor_nome, lead_id: '' }] : [];
       if (p.ultima_batida && p.ultima_batida.resultado === 'ninguem') {
@@ -449,7 +451,7 @@ export async function responderLiderMapeamento(acao, d = {}, { unidadeLider = "M
       const m = String(d.m || '');
       const x = U.porR.get(Math.floor((Number(m.replace(/\D/g, '')) - 100000000) / 1000));
       const p = x && portasDaRua(U, x).find((q) => q.m === m);
-      return p ? { ok: true, m: p.m, cpf: p._cpf } : erro('porta_nao_existe', 'Matrícula não encontrada nas portas.');
+      return p ? { ok: true, m: p.m, cpf: p._cpf } : erro('porta_nao_existe', 'Matrícula não encontrada no mapeamento.');
     }
     case 'lider_ruas_do_dia': {
       const v = String(d.vendedor || '').toUpperCase();

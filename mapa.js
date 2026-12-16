@@ -12,7 +12,7 @@ const M = {
   mapa: null, grupoV: null, grupoSel: null, ajusteFeito: '', relogio: null,
 };
 let api = null;
-let tratarErro = (r) => (r && r.erro && r.erro.mensagem) || 'Não deu certo agora. Tente de novo.';
+let tratarErro = (r) => (r && r.erro && r.erro.mensagem) || 'Não foi possível concluir agora. Tente novamente.';
 
 export function configurarMapa(opcoes) {
   api = opcoes.api;
@@ -88,7 +88,7 @@ function painel() {
 <tr><td>Rota ativa</td><td><b>${esc(fmtMin(e.minutos_rota_ativa))}</b></td></tr>
 <tr><td>Sem sinal</td><td><b>${esc(fmtMin(e.minutos_sem_sinal))}</b></td></tr>
 <tr class="total"><td>Expediente decorrido</td><td>${esc(fmtMin(e.minutos_expediente_decorrido))}</td></tr>
-<tr><td>Leads anotados</td><td><b>${num(e.leads_anotados)}</b>${num(e.leads_longe_da_rota) ? ` <span class="tag t-q">${num(e.leads_longe_da_rota)} longe da rota</span>` : ''}</td></tr>
+<tr><td>Leads registrados</td><td><b>${num(e.leads_anotados)}</b>${num(e.leads_longe_da_rota) ? ` <span class="tag t-q">${num(e.leads_longe_da_rota)} longe da rota</span>` : ''}</td></tr>
 </tbody></table>
 <div class="note">Km: ${esc(somaTxt(vs.map((x) => x.km), e.km, fmtKm))}<br>Rota ativa + sem sinal = ${esc(fmtMin(e.minutos_rota_ativa))} + ${esc(fmtMin(e.minutos_sem_sinal))} = ${esc(fmtMin(e.minutos_expediente_decorrido))} de expediente (soma de ${num(e.vendedores)} ${num(e.vendedores) === 1 ? 'vendedor' : 'vendedores'})</div></div>`;
 }
@@ -106,7 +106,7 @@ function detalhe(v) {
 <div class="note">Rota ativa + sem sinal = ${esc(fmtMin(v.minutos_rota_ativa))} + ${esc(fmtMin(v.minutos_sem_sinal))} = ${esc(fmtMin(v.minutos_expediente_decorrido))} de expediente${v.primeiro_ponto ? ` · primeiro ponto ${esc(hh(v.primeiro_ponto.em))}` : ''} · ${num(v.pontos_no_dia)} pontos</div>
 ${motivos.length ? `<div class="lbl" style="margin-top:14px">Sem sinal por motivo</div><table><tbody>${motivos.map(([m, min]) => `<tr><td>${esc(motivoTxt(m))}</td><td><b>${esc(fmtMin(min))}</b></td></tr>`).join('')}</tbody></table>${motivos.length > 1 ? `<div class="note">${esc(somaTxt(motivos.map(([, m]) => m), v.minutos_sem_sinal, fmtMin))}</div>` : ''}` : ''}
 ${buracos.length ? `<div class="lbl" style="margin-top:14px">Trechos sem sinal</div><div class="tl-l">${buracos.map((b) => `<div><span class="tracejado"></span> ${esc(textoBuraco(b))} · ${esc(fmtMin(b.minutos))}${b.aberto ? ' <span class="tag t-m">em aberto</span>' : ''}</div>`).join('')}</div>` : ''}
-<div class="lbl" style="margin-top:14px">Leads anotados · ${anot.length}${num(v.leads_longe_da_rota) ? ` (${num(v.leads_longe_da_rota)} longe da rota)` : ''}</div>
+<div class="lbl" style="margin-top:14px">Leads registrados · ${anot.length}${num(v.leads_longe_da_rota) ? ` (${num(v.leads_longe_da_rota)} longe da rota)` : ''}</div>
 <div class="tl-l">${anot.map((a) => `<div><b>${esc(hh(a.em))}</b> · ${esc(a.nome || 'lead')}${a.longe_da_rota ? ` <span class="tag t-q">longe da rota${a.distancia_rota_m != null ? ` · ${Math.round(a.distancia_rota_m)} m` : ''}</span>` : ''}${a.lat == null ? ' <span class="tag t-n">sem posição</span>' : ''}</div>`).join('') || '<div class="sub">Nenhum.</div>'}</div>
 <div class="lbl" style="margin-top:14px">Visitas registradas · ${vis.length}</div>
 <div class="tl-l">${vis.map((x) => { const [t, c] = CONFERENCIA[x.conferencia] || [x.conferencia || '—', 't-n']; return `<div><b>${esc(hh(x.em))}</b> · ${esc(x.nome || 'lead')} <span class="tag ${c}">${esc(t)}</span></div>`; }).join('') || '<div class="sub">Nenhuma.</div>'}</div>
@@ -144,7 +144,7 @@ export async function montarMapa() {
   try {
     await carregarLeaflet();
   } catch (_) {
-    el.innerHTML = '<div class="vazio">Não deu para abrir o mapa agora (sem internet?). A lista ao lado continua valendo.</div>';
+    el.innerHTML = '<div class="vazio">Não foi possível abrir o mapa agora (verifique a conexão). A lista ao lado continua válida.</div>';
   }
   const Lf = window.L;
   if (Lf && document.body.contains(el) && !el._leaflet_id) {
@@ -256,7 +256,7 @@ function desenharCamadas() {
     for (const a of v.leads_anotados || []) {
       if (a.lat == null || a.lng == null) continue;
       Lf.circleMarker([a.lat, a.lng], { radius: 7, color: a.longe_da_rota ? '#E5533D' : '#0F3D2E', weight: 2.5, fillColor: '#C8F04D', fillOpacity: 1 })
-        .bindPopup(`<b>Lead anotado ${esc(hh(a.em))}</b><br>${esc(a.nome || '')}${a.longe_da_rota ? '<br>longe da rota' : ''}`).addTo(M.grupoSel);
+        .bindPopup(`<b>Lead registrado ${esc(hh(a.em))}</b><br>${esc(a.nome || '')}${a.longe_da_rota ? '<br>longe da rota' : ''}`).addTo(M.grupoSel);
     }
     for (const c of v.checkins || []) {
       if (c.lat == null || c.lng == null) continue;

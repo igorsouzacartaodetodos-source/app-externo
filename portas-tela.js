@@ -19,9 +19,9 @@ export const UIR = { etapa: '', erro: '', abertas: new Set(), abriuPrimeira: fal
 const zap = (tel) => `https://wa.me/55${encodeURIComponent(tel || '')}`;
 const rodapeDemo = () => (E.demo ? '<div class="sub" style="text-align:center;margin-top:18px">Demonstração · dados fictícios</div>' : '');
 const CAT = {
-  alvo: ['Porta de ouro', 'tag-ouro'],
+  alvo: ['Ex-filiado elegível', 'tag-ouro'],
   filiado: ['Filiado', 't-g'],
-  nao_visitar: ['Não visitar', 't-n'],
+  nao_visitar: ['Não elegível', 't-n'],
 };
 const ST_CTN = { filiado: 'Filiado ativo', ex: 'Ex-filiado', migrado: 'Migrado' };
 const dataBR = (txt) => { const d = data(txt); return d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : ''; };
@@ -52,9 +52,9 @@ function linhaPorta(p) {
   const c = categoria(p);
   const b = batida(p);
   let detalhe;
-  if (c === 'nao_visitar') detalhe = `Não visitar · ${motivoNaoVisitar(p)}`;
-  else if (b) detalhe = `Batida · ${textoBatida(p.ultima_batida)}`;
-  else detalhe = c === 'alvo' ? 'Porta de ouro · ex-filiado' : 'Filiado';
+  if (c === 'nao_visitar') detalhe = `Não elegível · ${motivoNaoVisitar(p)}`;
+  else if (b) detalhe = `Visitada · ${textoBatida(p.ultima_batida)}`;
+  else detalhe = c === 'alvo' ? 'Ex-filiado elegível' : 'Filiado';
   return `<a href="#porta/${encodeURIComponent(p.m)}" class="porta-linha">
 <span class="pp pp-${c}${b ? ' pp-batida' : ''}" aria-hidden="true">${b ? ic('check') : ''}</span>
 <span class="flex1"><b>Nº ${esc(p.num || 's/n')}${p.comp ? ` · ${esc(p.comp)}` : ''} · ${esc(p.n || '')}</b><span class="sub linha1">${esc(p.m)} · ${esc(detalhe)}</span></span>${ic('chevron-right')}</a>`;
@@ -65,24 +65,24 @@ function cartaoRua(rua, mem, ui = UIP) {
   const total = Number(pr.alvos_total ?? rua.alvos ?? 0);
   const feitos = Number(pr.alvos_batidos || 0);
   const pctRua = total ? Math.min(100, Math.round((feitos / total) * 100)) : 0;
-  // a situação já vai na etiqueta ao lado: o contador não repete "concluída" / "bater de novo"
-  const [nome, ...resto] = textoContadorRua(rua).split(' · ').filter((x) => x !== 'concluída' && x !== 'bater de novo');
+  // a situação já vai na etiqueta ao lado: o contador não repete "concluída" / "revisita recomendada"
+  const [nome, ...resto] = textoContadorRua(rua).split(' · ').filter((x) => x !== 'concluída' && x !== 'revisita recomendada');
   const aberta = ui.abertas.has(Number(rua.r));
   const doDia = ui === UIR;
   const portas = mem.portas.filter((p) => Number(p.r) === Number(rua.r))
     .sort((a, b) => (categoria(a) === 'nao_visitar') - (categoria(b) === 'nao_visitar') || numOrdem(a) - numOrdem(b));
   const prova = textoProvaSocial(rua);
   const sit = pr.situacao || 'nao_iniciada';
-  const tagSit = sit === 'concluida' ? '<span class="tag t-g">Concluída</span>' : sit === 'em_andamento' ? '<span class="tag t-m">Em andamento</span>' : sit === 'reabrir' ? '<span class="tag t-q">Bater de novo</span>' : '<span class="tag t-n">Não iniciada</span>';
+  const tagSit = sit === 'concluida' ? '<span class="tag t-g">Concluída</span>' : sit === 'em_andamento' ? '<span class="tag t-m">Em andamento</span>' : sit === 'reabrir' ? '<span class="tag t-q">Revisita recomendada</span>' : '<span class="tag t-n">Não iniciada</span>';
   return `<div class="card rua-card" id="rua-${esc(rua.r)}">
 <button type="button" class="rua-topo" data-acao="${doDia ? 'rd-abrir' : 'rua-abrir'}" data-r="${esc(rua.r)}" aria-expanded="${aberta}">
 <span class="flex1"><b class="rua-nome">${esc(nome)}</b><span class="rua-cont">${esc(resto.join(' · '))}</span></span>${tagSit}${ic(aberta ? 'chevron-up' : 'chevron-down')}</button>
-<div class="bar" style="margin:0 16px" role="progressbar" aria-label="Ex-filiados batidos" aria-valuenow="${feitos}" aria-valuemax="${total}"><i style="width:${pctRua}%;background:#B9D63A"></i></div>
+<div class="bar" style="margin:0 16px" role="progressbar" aria-label="Ex-filiados elegíveis visitados" aria-valuenow="${feitos}" aria-valuemax="${total}"><i style="width:${pctRua}%;background:#B9D63A"></i></div>
 ${prova ? `<div class="prova">${ic('users')} ${esc(prova)}</div>` : '<div style="height:12px"></div>'}
-${aberta ? `<div class="portas-da-rua">${portas.map(linhaPorta).join('') || (doDia && !ruaCarregada(rua.r) ? `<div class="vazio">${UIR.erro ? esc(UIR.erro) : 'Carregando as casas da rua…'}</div>` : `<div class="vazio">${doDia ? 'Nenhuma porta do CTN nesta rua.' : 'Nenhuma porta do CTN no raio nesta rua.'}</div>`)}</div>
+${aberta ? `<div class="portas-da-rua">${portas.map(linhaPorta).join('') || (doDia && !ruaCarregada(rua.r) ? `<div class="vazio">${UIR.erro ? esc(UIR.erro) : 'Carregando as residências da rua…'}</div>` : `<div class="vazio">${doDia ? 'Nenhuma residência do CTN nesta rua.' : 'Nenhuma residência do CTN no raio nesta rua.'}</div>`)}</div>
 <div class="row" style="gap:8px;padding:10px 16px 14px">${sit === 'concluida'
-    ? `<span class="sub flex1" style="margin:0">${ic('circle-check')} Rua concluída</span><button type="button" class="btn btn-p b-out" style="width:auto" data-acao="rua-reabrir" data-r="${esc(rua.r)}">Reabrir</button>`
-    : `<button type="button" class="btn btn-p b-dark" data-acao="rua-concluir" data-r="${esc(rua.r)}">${ic('flag')} Terminei esta rua</button>`}</div>` : ''}
+    ? `<span class="sub flex1" style="margin:0">${ic('circle-check')} Rua concluída</span><button type="button" class="btn btn-p b-out" style="width:auto" data-acao="rua-reabrir" data-r="${esc(rua.r)}">Reabrir rua</button>`
+    : `<button type="button" class="btn btn-p b-dark" data-acao="rua-concluir" data-r="${esc(rua.r)}">${ic('flag')} Concluir rua</button>`}</div>` : ''}
 </div>`;
 }
 
@@ -91,44 +91,44 @@ export function htmlListaPortas() {
   const mem = memoriaPortas();
   const r = resumoPortas(mem.portas);
   const resumo = `<div class="card resumo-portas">
-<div class="rp-item rp-ouro"><b>${r.alvo}</b><span>portas de ouro</span></div>
+<div class="rp-item rp-ouro"><b>${r.alvo}</b><span>ex-filiados elegíveis</span></div>
 <div class="rp-item"><b>${r.filiado}</b><span>filiadas</span></div>
-<div class="rp-item"><b>${r.nao_visitar}</b><span>não visitar</span></div>
-<div class="rp-conta">${r.alvo} + ${r.filiado} + ${r.nao_visitar} = ${r.total} portas no raio · ${r.alvo_batidas} de ${r.alvo} portas de ouro já batidas</div></div>`;
+<div class="rp-item"><b>${r.nao_visitar}</b><span>não elegíveis</span></div>
+<div class="rp-conta">${r.alvo} + ${r.filiado} + ${r.nao_visitar} = ${r.total} residências no raio · ${r.alvo_batidas} de ${r.alvo} ex-filiados elegíveis visitados</div></div>`;
   if (!UIP.abriuPrimeira) {
     UIP.abriuPrimeira = true;
     const primeira = ruasOrdenadas(mem)[0];
     if (primeira) UIP.abertas.add(Number(primeira.r));
   }
-  const ruas = ruasOrdenadas(mem).map((x) => cartaoRua(x, mem)).join('') || '<div class="card vazio">Nenhuma rua com porta do CTN neste raio.</div>';
+  const ruas = ruasOrdenadas(mem).map((x) => cartaoRua(x, mem)).join('') || '<div class="card vazio">Nenhuma rua com residência do CTN neste raio.</div>';
   return `${resumo}<div class="lbl">Ruas no raio · ${mem.ruas.length}</div>${ruas}`;
 }
 
 export function telaPortas() {
   const tem = temPortas();
   const mem = memoriaPortas();
-  const carregando = UIP.etapa === 'gps' ? 'Pegando sua localização…' : UIP.etapa === 'portas' ? 'Buscando as portas perto…' : '';
-  const sub = carregando || (tem ? `Raio de ${mem.raio_m || 200} m · atualizado ${esc(hora(data(mem.em)))}` : 'Portas do CTN perto de você');
-  const topo = `<div class="row entre"><div><h1>Ruas perto</h1><div class="sub">${sub}</div></div>
-${tem ? `<button type="button" class="av" data-acao="portas-buscar" aria-label="Atualizar as portas" style="background:#fff;box-shadow:0 2px 12px rgba(15,61,46,.07);width:48px;height:48px" ${UIP.etapa ? 'disabled' : ''}><span style="font-size:22px">${ic('refresh')}</span></button>` : ''}</div>`;
+  const carregando = UIP.etapa === 'gps' ? 'Obtendo sua localização…' : UIP.etapa === 'portas' ? 'Buscando as residências próximas…' : '';
+  const sub = carregando || (tem ? `Raio de ${mem.raio_m || 200} m · atualizado ${esc(hora(data(mem.em)))}` : 'Residências do CTN próximas de você');
+  const topo = `<div class="row entre"><div><h1>Ruas próximas</h1><div class="sub">${sub}</div></div>
+${tem ? `<button type="button" class="av" data-acao="portas-buscar" aria-label="Atualizar as residências" style="background:#fff;box-shadow:0 2px 12px rgba(15,61,46,.07);width:48px;height:48px" ${UIP.etapa ? 'disabled' : ''}><span style="font-size:22px">${ic('refresh')}</span></button>` : ''}</div>`;
   const erro = UIP.erro ? `<div class="banner banner-ruim">${esc(UIP.erro)}</div>` : '';
   if (!tem) {
     return `<main class="wrap">${topo}${erro}
 <div class="card" style="margin-top:14px;padding:20px 18px;text-align:center">
 <div class="og-ic og-lime" style="margin:0 auto;width:60px;height:60px;border-radius:20px"><span style="font-size:30px;display:flex">${ic('door')}</span></div>
-<div style="font-size:18px;font-weight:700;margin-top:12px">Portas de ouro perto de você</div>
-<div class="sub" style="margin-top:6px;line-height:1.4">Ex-filiados do CTN, famílias filiadas e as casas que não devem ser visitadas, num raio de umas duas ruas para cada lado. Precisa do GPS ligado e de sinal.</div>
-<button type="button" class="btn b-lime" style="margin-top:16px" data-acao="portas-buscar" ${UIP.etapa ? 'disabled' : ''}>${ic('current-location')} ${carregando ? esc(carregando) : 'Buscar portas perto'}</button></div>
-<button type="button" class="btn b-out" style="margin-top:12px" data-acao="porta-fora">${ic('door-enter')} Bater porta fora da lista</button>
-<div class="sub" style="margin-top:12px;font-size:12.5px;line-height:1.4">As portas ficam só na memória do app: somem ao sair, ao trocar de vendedor e à meia-noite.</div>
+<div style="font-size:18px;font-weight:700;margin-top:12px">Ex-filiados elegíveis próximos de você</div>
+<div class="sub" style="margin-top:6px;line-height:1.4">Ex-filiados do CTN, residências filiadas e residências não elegíveis, num raio de aproximadamente duas ruas para cada lado. É necessário GPS ligado e conexão com a internet.</div>
+<button type="button" class="btn b-lime" style="margin-top:16px" data-acao="portas-buscar" ${UIP.etapa ? 'disabled' : ''}>${ic('current-location')} ${carregando ? esc(carregando) : 'Buscar residências próximas'}</button></div>
+<button type="button" class="btn b-out" style="margin-top:12px" data-acao="porta-fora">${ic('door-enter')} Registrar visita fora da lista</button>
+<div class="sub" style="margin-top:12px;font-size:12.5px;line-height:1.4">As residências ficam só na memória do app: são apagadas ao sair, ao trocar de vendedor e à meia-noite.</div>
 ${rodapeDemo()}</main>${tabbar('portas')}`;
   }
   return `<main class="wrap">${topo}${erro}
-<div class="card mapa-portas-card"><div id="mapa-portas" role="region" aria-label="Mapa das portas perto"></div>
-<div class="legenda-portas"><span><i class="pp pp-alvo"></i>porta de ouro</span><span><i class="pp pp-filiado"></i>filiado</span><span><i class="pp pp-nao_visitar"></i>não visitar</span><span><i class="pp pp-alvo pp-batida">${ic('check')}</i>já batida</span></div></div>
+<div class="card mapa-portas-card"><div id="mapa-portas" role="region" aria-label="Mapa das residências próximas"></div>
+<div class="legenda-portas"><span><i class="pp pp-alvo"></i>ex-filiado elegível</span><span><i class="pp pp-filiado"></i>filiado</span><span><i class="pp pp-nao_visitar"></i>não elegível</span><span><i class="pp pp-alvo pp-batida">${ic('check')}</i>visitada</span></div></div>
 <div id="portas-lista">${htmlListaPortas()}</div>
-<button type="button" class="btn b-out" style="margin-top:12px" data-acao="porta-fora">${ic('door-enter')} Bater porta fora da lista</button>
-<div class="sub" style="margin-top:10px;font-size:12.5px;line-height:1.4">As portas ficam só na memória do app: somem ao sair, ao trocar de vendedor e à meia-noite.</div>
+<button type="button" class="btn b-out" style="margin-top:12px" data-acao="porta-fora">${ic('door-enter')} Registrar visita fora da lista</button>
+<div class="sub" style="margin-top:10px;font-size:12.5px;line-height:1.4">As residências ficam só na memória do app: são apagadas ao sair, ao trocar de vendedor e à meia-noite.</div>
 ${rodapeDemo()}</main>${tabbar('portas')}`;
 }
 
@@ -142,7 +142,7 @@ export async function montarMapaPortas(aoTocar) {
   const el = document.getElementById('mapa-portas');
   if (!el) return;
   try { await carregarLeaflet(); } catch (_) {
-    el.innerHTML = '<div class="vazio">Não deu para abrir o mapa agora (sem internet?). A lista abaixo continua valendo.</div>';
+    el.innerHTML = '<div class="vazio">Não foi possível abrir o mapa agora (verifique a conexão). A lista abaixo continua válida.</div>';
     return;
   }
   const Lf = window.L;
@@ -172,7 +172,7 @@ export function desenharPortasNoMapa() {
     // enquadra o raio (o círculo só sabe os limites depois que o mapa tem vista: calcula pelo centro)
     if (!MP.enquadrado) { MP.mapa.fitBounds(Lf.latLng(c.lat, c.lng).toBounds(2 * (mem.raio_m || 200)), { padding: [10, 10] }); MP.enquadrado = true; }
   }
-  // não visitar embaixo, filiados no meio, portas de ouro por cima
+  // não elegíveis embaixo, filiados no meio, elegíveis por cima
   const ordem = { nao_visitar: 0, filiado: 1, alvo: 2 };
   mem.portas.filter((p) => p.lat != null && p.lng != null && p.lat !== '')
     .sort((a, b) => ordem[categoria(a)] - ordem[categoria(b)])
@@ -197,7 +197,7 @@ export function telaPorta(m) {
   const aba = doDia ? 'ruas-dia' : 'portas';
   const voltar = `<div class="topo-volta"><a href="#${aba}" class="ico-btn" aria-label="${doDia ? 'Voltar para as ruas do dia' : 'Voltar para as ruas'}" style="margin-left:-12px">${ic('chevron-left')}</a><div style="font-weight:700;font-size:16px">Ficha do CTN</div><span style="width:48px"></span></div>`;
   if (!p) {
-    return `<main class="wrap">${voltar}<div class="card vazio">Esta porta não está mais na memória do app (as portas somem ao sair, ao trocar de vendedor e à meia-noite).<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="portas-buscar">${ic('current-location')} Buscar portas perto</button>${ruasDoDia().length ? `<a class="btn b-out" style="margin-top:10px" href="#ruas-dia">${ic('road')} Ruas do dia</a>` : ''}</div></main>${tabbar('portas')}`;
+    return `<main class="wrap">${voltar}<div class="card vazio">Esta residência não está mais na memória do app (as residências são apagadas ao sair, ao trocar de vendedor e à meia-noite).<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="portas-buscar">${ic('current-location')} Buscar residências próximas</button>${ruasDoDia().length ? `<a class="btn b-out" style="margin-top:10px" href="#ruas-dia">${ic('road')} Ruas do dia</a>` : ''}</div></main>${tabbar('portas')}`;
   }
   const cat = categoria(p);
   const rua = ruaDaMemoria(p.r);
@@ -211,21 +211,21 @@ export function telaPorta(m) {
   const cadastro = cat === 'alvo' ? (link
     ? `<button type="button" class="btn b-dark btn-p" style="margin-top:10px" data-acao="cadastrar">${ic('external-link')} Cadastrar agora</button>`
     : '<div class="aviso-link">Peça ao líder o seu link oficial</div>') : '';
-  const batidaTxt = p.ultima_batida && p.ultima_batida.resultado ? `<div class="ultima-batida">${ic('door')} Última batida: <b>${esc(textoBatida(p.ultima_batida))}</b></div>` : '';
+  const batidaTxt = p.ultima_batida && p.ultima_batida.resultado ? `<div class="ultima-batida">${ic('door')} Última visita: <b>${esc(textoBatida(p.ultima_batida))}</b></div>` : '';
   const cpf = cpfVisto(p.m);
   const cpfTxt = cpf.length === 11 ? `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}` : '';
   const anos = idade(p.nasc);
   const dado = (k, v, extra = '') => `<div class="dado"><span>${k}</span><b ${extra}>${v === '' || v == null ? '<i>não informado</i>' : v}</b></div>`;
   const avCor = cat === 'alvo' ? 'av-ouro' : cat === 'filiado' ? 'av-fil' : 'av-nao';
   return `<main class="wrap">${voltar}
-${cat === 'nao_visitar' ? `<div class="banner banner-alerta" style="display:flex;gap:8px;align-items:flex-start">${ic('ban')}<span><b>Não visitar</b> · ${esc(motivoNaoVisitar(p))}${p.interna ? '. A venda é da vendedora interna.' : ''}</span></div>` : ''}
+${cat === 'nao_visitar' ? `<div class="banner banner-alerta" style="display:flex;gap:8px;align-items:flex-start">${ic('ban')}<span><b>Não elegível</b> · ${esc(motivoNaoVisitar(p))}${p.interna ? '. A negociação é da equipe interna.' : ''}</span></div>` : ''}
 <div class="card" style="margin-top:10px;padding:18px;text-align:center">
 <div class="av ${avCor}" style="width:64px;height:64px;border-radius:20px;font-size:28px;margin:0 auto" aria-hidden="true">${ic(cat === 'alvo' ? 'star' : cat === 'filiado' ? 'home-check' : 'ban')}</div>
 <div style="font-size:21px;font-weight:700;margin-top:10px">${esc(p.n || '')}</div>
 <div class="sub">${esc(linhaEnd)}</div>${linhaBai ? `<div class="sub">${esc(linhaBai)}</div>` : ''}
 <div style="margin-top:8px">${tagCat(p)}${p.st === 'filiado' && p.atraso ? '<span class="tag t-at">Mensalidade em atraso</span>' : ''}<span class="tag t-n">${esc(p.m)}</span></div>
 ${batidaTxt}
-${podeBater ? `<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="bater" data-m="${id}">${ic('door-enter')} Bater porta</button>
+${podeBater ? `<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="bater" data-m="${id}">${ic('door-enter')} Registrar visita</button>
 ${tel ? `<div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(tel)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(tel)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div>` : '<div class="sub" style="margin-top:8px">Sem telefone no CTN.</div>'}
 ${cadastro}` : ''}</div>
 <div class="lbl">Dados do CTN</div>
@@ -282,10 +282,10 @@ export function htmlListaRuasDia() {
   const faltam = Math.max(0, r.alvos - r.batidos);
   const pct = r.alvos ? Math.min(100, Math.round((r.batidos / r.alvos) * 100)) : 0;
   const resumo = `<div class="card rd-cont">
-<div class="row entre" style="align-items:flex-end"><div><div class="rd-k">Portas de ouro batidas hoje</div><div class="rd-n">${r.batidos} <span>de ${r.alvos}</span></div></div>
+<div class="row entre" style="align-items:flex-end"><div><div class="rd-k">Ex-filiados elegíveis visitados hoje</div><div class="rd-n">${r.batidos} <span>de ${r.alvos}</span></div></div>
 <div style="text-align:right"><div class="rd-k">Ruas</div><div class="rd-n2">${r.concluidas} de ${r.ruas}</div><div class="rd-k">concluídas</div></div></div>
-<div class="bar" style="background:rgba(255,255,255,.18);margin-top:10px" role="progressbar" aria-label="Portas de ouro batidas" aria-valuenow="${r.batidos}" aria-valuemax="${r.alvos}"><i style="width:${pct}%;background:#C8F04D"></i></div>
-<div class="rd-conta">${r.batidos} batidas + ${faltam} faltam = ${r.alvos} portas de ouro</div></div>`;
+<div class="bar" style="background:rgba(255,255,255,.18);margin-top:10px" role="progressbar" aria-label="Ex-filiados elegíveis visitados" aria-valuenow="${r.batidos}" aria-valuemax="${r.alvos}"><i style="width:${pct}%;background:#C8F04D"></i></div>
+<div class="rd-conta">${r.batidos} visitados + ${faltam} pendentes = ${r.alvos} ex-filiados elegíveis</div></div>`;
   if (!UIR.abriuPrimeira && ruas.length) {
     UIR.abriuPrimeira = true;
     const primeira = ruas.find((x) => (x.progresso || {}).situacao !== 'concluida') || ruas[0];
@@ -295,7 +295,7 @@ export function htmlListaRuasDia() {
 }
 export function telaRuasDia() {
   const ruas = ruasDoDia();
-  const topo = `<div class="row entre"><div><h1>Ruas do dia</h1><div class="sub">${ruas.length ? `O líder mandou ${ruas.length === 1 ? '1 rua' : `${ruas.length} ruas`} para hoje · rua inteira` : 'As ruas que o líder manda para você bater'}</div></div>
+  const topo = `<div class="row entre"><div><h1>Ruas do dia</h1><div class="sub">${ruas.length ? `O líder atribuiu ${ruas.length === 1 ? '1 rua' : `${ruas.length} ruas`} para hoje · rua inteira` : 'Ruas atribuídas pelo líder para as suas visitas'}</div></div>
 <button type="button" class="av" data-acao="rd-atualizar" aria-label="Atualizar as ruas do dia" style="background:#fff;box-shadow:0 2px 12px rgba(15,61,46,.07);width:48px;height:48px" ${UIR.etapa ? 'disabled' : ''}><span style="font-size:22px">${ic('refresh')}</span></button></div>`;
   const erro = UIR.erro ? `<div class="banner banner-ruim">${esc(UIR.erro)}</div>` : '';
   if (!ruas.length) {
@@ -303,15 +303,15 @@ export function telaRuasDia() {
 <div class="card" style="margin-top:14px;padding:20px 18px;text-align:center">
 <div class="og-ic og-lime" style="margin:0 auto;width:60px;height:60px;border-radius:20px"><span style="font-size:30px;display:flex">${ic('road')}</span></div>
 <div style="font-size:18px;font-weight:700;margin-top:12px">Nenhuma rua para hoje</div>
-<div class="sub" style="margin-top:6px;line-height:1.4">Quando o líder mandar uma rua pelo Mapeamento, ela aparece aqui com o mapa, a lista das casas e o contador. Não ocupa a sua carteira: só vira lead quem conversar.</div>
-<a class="btn b-out" style="margin-top:16px" href="#portas">${ic('door')} Ver as ruas perto de você</a></div>
+<div class="sub" style="margin-top:6px;line-height:1.4">Quando o líder atribuir uma rua pelo Mapeamento, ela aparece aqui com o mapa, a lista das residências e o contador. Não ocupa a sua carteira: só gera lead o atendimento realizado.</div>
+<a class="btn b-out" style="margin-top:16px" href="#portas">${ic('door')} Ver as ruas próximas de você</a></div>
 ${rodapeDemo()}</main>${tabbar('ruas-dia')}`;
   }
   return `<main class="wrap">${topo}${erro}
 <div class="card mapa-portas-card"><div id="mapa-rdia" role="region" aria-label="Mapa das ruas do dia"></div>
-<div class="legenda-portas"><span><i class="pp pp-alvo"></i>porta de ouro</span><span><i class="pp pp-filiado"></i>filiado</span><span><i class="pp pp-nao_visitar"></i>não visitar</span><span><i class="pp pp-alvo pp-batida">${ic('check')}</i>já batida</span></div></div>
+<div class="legenda-portas"><span><i class="pp pp-alvo"></i>ex-filiado elegível</span><span><i class="pp pp-filiado"></i>filiado</span><span><i class="pp pp-nao_visitar"></i>não elegível</span><span><i class="pp pp-alvo pp-batida">${ic('check')}</i>visitada</span></div></div>
 <div id="rdia-lista">${htmlListaRuasDia()}</div>
-<div class="sub" style="margin-top:10px;font-size:12.5px;line-height:1.4">A lista das ruas fica no app até o fim do dia. As casas (nomes e dados do CTN) ficam só na memória: somem ao sair, ao trocar de vendedor e à meia-noite.</div>
+<div class="sub" style="margin-top:10px;font-size:12.5px;line-height:1.4">A lista das ruas fica no app até o fim do dia. As residências (nomes e dados do CTN) ficam só na memória: são apagadas ao sair, ao trocar de vendedor e à meia-noite.</div>
 ${rodapeDemo()}</main>${tabbar('ruas-dia')}`;
 }
 
@@ -322,7 +322,7 @@ export async function montarMapaRuasDia(aoTocar) {
   const el = document.getElementById('mapa-rdia');
   if (!el) return;
   try { const [, idx] = await Promise.all([carregarLeaflet(), carregarRuas().catch(() => null)]); MR.idx = idx; } catch (_) {
-    el.innerHTML = '<div class="vazio">Não deu para abrir o mapa agora (sem internet?). A lista abaixo continua valendo.</div>';
+    el.innerHTML = '<div class="vazio">Não foi possível abrir o mapa agora (verifique a conexão). A lista abaixo continua válida.</div>';
     return;
   }
   const Lf = window.L;
@@ -374,17 +374,17 @@ export function soltarMapaRuasDia() {
 
 // ---------- folhas (o app.js abre e trata os cliques) ----------
 export function htmlFolhaBater(titulo, sub) {
-  return `<h2>Bater porta</h2><div class="sub">${esc(titulo)}${sub ? ` · ${esc(sub)}` : ''}</div>
+  return `<h2>Registrar visita</h2><div class="sub">${esc(titulo)}${sub ? ` · ${esc(sub)}` : ''}</div>
 <div style="margin-top:12px">${['ninguem', 'sem_interesse', 'conversou', 'ja_filiado', 'nao_existe'].map((k) => {
     const [t, icone, expl] = RESULTADOS_PORTA[k];
     return `<button type="button" class="opcao-grande" data-acao="pt-res" data-v="${k}"><span class="og-ic ${k === 'conversou' ? 'og-lime' : ''}">${ic(icone)}</span><span class="flex1"><b>${esc(t)}</b><span>${esc(expl)}</span></span>${ic('chevron-right')}</button>`;
   }).join('')}</div>`;
 }
 
-/** Linha do Meu dia: atalho para Ruas perto (com o número de portas de ouro, se já buscou). */
+/** Linha do Meu dia: atalho para Ruas próximas (com o número de ex-filiados elegíveis, se já buscou). */
 export function cartaoRuasPerto() {
   const tem = temPortas();
   const r = tem ? resumoPortas(memoriaPortas().portas) : null;
-  const sub = r ? `${r.alvo - r.alvo_batidas} de ${r.alvo} portas de ouro para bater perto de você` : 'Ex-filiados do CTN perto de você';
-  return `<a href="#portas" class="card opcao-grande" style="margin-top:10px">${'<span class="og-ic og-verde">'}${ic('door')}</span><span class="flex1"><b>Ruas perto</b><span>${esc(sub)}</span></span>${ic('chevron-right')}</a>`;
+  const sub = r ? `${r.alvo - r.alvo_batidas} de ${r.alvo} ex-filiados elegíveis a visitar próximos de você` : 'Ex-filiados do CTN próximos de você';
+  return `<a href="#portas" class="card opcao-grande" style="margin-top:10px">${'<span class="og-ic og-verde">'}${ic('door')}</span><span class="flex1"><b>Ruas próximas</b><span>${esc(sub)}</span></span>${ic('chevron-right')}</a>`;
 }

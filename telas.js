@@ -44,7 +44,7 @@ export function tabbar(aba) {
   // v0.6: Ruas do dia (14.11 item 6, ao lado da carteira, com o número de ruas de hoje) e Ruas perto (portas perto, 14.2)
   const nRd = ruasDoDia().length;
   const rd = `<a href="#ruas-dia" class="${aba === 'ruas-dia' ? 'on' : ''}" ${aba === 'ruas-dia' ? 'aria-current="page"' : ''} aria-label="Ruas do dia${nRd ? `: ${nRd} ${nRd === 1 ? 'rua' : 'ruas'} hoje` : ''}"><span class="tab-ic">${ic('road')}${nRd ? `<em>${nRd}</em>` : ''}</span>Ruas do dia</a>`;
-  return `<nav class="tab t6" aria-label="Abas">${item('dia', 'calendar-event', 'Meu dia')}${item('carteira', 'address-book', 'Carteira')}${rd}<button type="button" class="fab" data-acao="mais" aria-label="Anotar lead ou registrar venda" aria-haspopup="dialog">${ic('plus')}</button>${item('portas', 'door', 'Ruas perto')}${fim}</nav>`;
+  return `<nav class="tab t6" aria-label="Abas">${item('dia', 'calendar-event', 'Meu dia')}${item('carteira', 'address-book', 'Carteira')}${rd}<button type="button" class="fab" data-acao="mais" aria-label="Adicionar lead ou registrar venda" aria-haspopup="dialog">${ic('plus')}</button>${item('portas', 'door', 'Ruas próximas')}${fim}</nav>`;
 }
 
 function cardVendas({ comFaltam = true } = {}) {
@@ -60,7 +60,7 @@ function cardVendas({ comFaltam = true } = {}) {
 <div class="row entre" style="align-items:flex-end"><div><div style="font-size:12.5px;color:#B9D3C4">Vendas no mês</div><div style="font-size:40px;font-weight:700;line-height:1.05">${mes}</div></div>
 <div style="text-align:right"><div style="font-size:12.5px;color:#B9D3C4">Esta semana</div><div style="font-size:22px;font-weight:700">${sem}${semMeta ? '' : ` <span style="font-size:14px;font-weight:500;color:#B9D3C4">de ${meta}</span>`}</div></div></div>
 ${semMeta ? '' : `<div class="bar" style="background:rgba(255,255,255,.18);margin-top:12px" role="progressbar" aria-label="Vendas da semana" aria-valuenow="${sem}" aria-valuemax="${meta}"><i style="width:${pct}%;background:#C8F04D"></i></div>`}
-${comFaltam && !semMeta ? `<div style="font-size:13px;color:#DDEBE2;margin-top:8px">${faltam ? `Faltam <b style="color:#C8F04D">${plural(faltam, 'venda', 'vendas')}</b> na semana` : '<b style="color:#C8F04D">Meta da semana batida</b>'}</div>` : ''}
+${comFaltam && !semMeta ? `<div style="font-size:13px;color:#DDEBE2;margin-top:8px">${faltam ? `Faltam <b style="color:#C8F04D">${plural(faltam, 'venda', 'vendas')}</b> na semana` : '<b style="color:#C8F04D">Meta da semana atingida</b>'}</div>` : ''}
 ${aguard ? `<div style="font-size:12.5px;color:#B9D3C4;margin-top:4px">${plural(aguard, 'venda lançada aguarda', 'vendas lançadas aguardam')} o CTN · só contam depois</div>` : ''}
 </div>`;
 }
@@ -90,7 +90,7 @@ function marcas(l) {
 
 function linhaContato(l) {
   const d = Number(l.dias_sem_contato || 0);
-  if (l._pend && l.historico?.length === 1 && l.historico[0].tipo === 'lead_novo') return 'anotado agora';
+  if (l._pend && l.historico?.length === 1 && l.historico[0].tipo === 'lead_novo') return 'registrado agora';
   return d === 0 ? 'contato hoje' : `último contato há ${plural(d, 'dia', 'dias')}`;
 }
 
@@ -151,7 +151,7 @@ export function telaDia() {
 <div class="row entre"><div><h1>Meu dia</h1><div class="sub">${esc(diaLongo(hoje))}</div></div>${tagSync()}</div>
 <div id="cartao-rota"></div>
 ${cardVendas()}
-<div class="row" style="gap:10px;margin-top:12px"><a href="#anotar" class="btn b-dark btn-p flex1">${ic('user-plus')} Anotar lead</a><a href="#venda" class="btn b-lime btn-p flex1">${ic('trophy')} Registrar venda</a></div>
+<div class="row" style="gap:10px;margin-top:12px"><a href="#anotar" class="btn b-dark btn-p flex1">${ic('user-plus')} Adicionar lead</a><a href="#venda" class="btn b-lime btn-p flex1">${ic('trophy')} Registrar venda</a></div>
 ${cartaoRuasPerto()}
 <div id="rascunhos"></div>
 ${avisos.length ? `<div class="lbl">Avisos</div><div class="card">${avisos.map((a) => {
@@ -197,9 +197,9 @@ export function telaAnotar(f) {
   const temp = (k, cls, icone) => `<button type="button" class="${cls}" data-acao="temp" data-temp="${k}" aria-pressed="${f.temperatura === k}">${icone ? ic(icone) : ''} ${TEMPS[k]}</button>`;
   const opc = f.opcionaisAbertos;
   return `<main class="wrap sem-tab">
-<div class="row entre"><div class="row" style="gap:6px"><a href="#dia" class="ico-btn" aria-label="Fechar sem salvar" style="margin-left:-12px">${ic('x')}</a><h1 style="font-size:23px">${corrigindo ? 'Corrigir lead' : 'Anotar lead'}</h1></div>
+<div class="row entre"><div class="row" style="gap:6px"><a href="#dia" class="ico-btn" aria-label="Fechar sem salvar" style="margin-left:-12px">${ic('x')}</a><h1 style="font-size:23px">${corrigindo ? 'Corrigir lead' : 'Adicionar lead'}</h1></div>
 <span id="tag-fila">${fila ? `<span class="tag t-m tag-topo">${ic('clock')} ${fila} na fila</span>` : (!navigator.onLine ? `<span class="tag t-n tag-topo">${ic('wifi-off')} sem sinal</span>` : '')}</span></div>
-${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusado: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve de novo.</div>` : ''}
+${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusado: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve novamente.</div>` : ''}
 <div class="linha-gps" id="gps-status" role="status"></div>
 <form id="form-lead" novalidate autocomplete="off">
 <label class="lbl" for="f-tel" style="display:block">Telefone</label>
@@ -288,7 +288,7 @@ export function telaCarteira(filtro = 'todos', busca = '', buscaAberta = false) 
     if (ret.length) corpo += `<div class="lbl">Retorno marcado</div>${ret.map((l) => cardCarteira(l, 'retorno')).join('')}`;
     if (resto.length) corpo += `<div class="lbl">Demais</div>${resto.map((l) => cardCarteira(l)).join('')}`;
     if (fech.length) corpo += `<div class="lbl">Venda lançada · aguardando CTN</div>${fech.map((l) => cardCarteira(l)).join('')}`;
-    if (!todos.length) corpo = `<div class="card vazio" style="margin-top:14px">Carteira vazia. Toque em <b>+</b> para anotar o primeiro lead.</div>`;
+    if (!todos.length) corpo = `<div class="card vazio" style="margin-top:14px">Carteira vazia. Toque em <b>+</b> para adicionar o primeiro lead.</div>`;
   } else {
     let lista = q ? todos : atv;
     if (filtro === 'vence') lista = lista.filter(venceLogo);
@@ -328,13 +328,13 @@ export function telaLead(l) {
 <div class="topo-volta"><button type="button" class="ico-btn" data-acao="voltar" aria-label="Voltar" style="margin-left:-12px">${ic('chevron-left')}</button><div style="font-weight:700;font-size:16px">Lead</div><button type="button" class="ico-btn" data-acao="editar" data-id="${id}" aria-label="Corrigir dados do lead" style="margin-right:-12px">${ic('dots')}</button></div>
 ${l._recusado ? `<div class="banner banner-ruim"><b>Recusado:</b> ${esc(textoRecusa(l._recusado))}.<div class="row" style="margin-top:10px;gap:8px"><button type="button" class="btn btn-p b-dark" data-acao="corrigir" data-seq="${l._seqNovo}">${ic('pencil')} Corrigir</button><button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${l._seqNovo}">${ic('trash')} Descartar</button></div></div>` : ''}
 ${l._vendaRecusada ? `<div class="banner banner-ruim"><b>Venda recusada:</b> ${esc(textoRecusa(l._vendaRecusada))}.<div class="row" style="margin-top:10px;gap:8px"><button type="button" class="btn btn-p b-dark" data-acao="corrigir-venda" data-seq="${l._seqVenda}">${ic('pencil')} Corrigir</button><button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${l._seqVenda}">${ic('trash')} Descartar</button></div></div>` : ''}
-${l.status === 'conflito' ? '<div class="banner banner-alerta">Este telefone também foi anotado por outro vendedor. <b>Aguardando o líder.</b></div>' : ''}
+${l.status === 'conflito' ? '<div class="banner banner-alerta">Este telefone também foi registrado por outro vendedor. <b>Aguardando o líder.</b></div>' : ''}
 <div class="card" style="margin-top:12px;padding:18px;text-align:center">
 ${avatar(l, 'style="width:64px;height:64px;border-radius:20px;font-size:22px;margin:0 auto"')}
 <div style="font-size:22px;font-weight:700;margin-top:10px">${esc(l.nome)}</div>
 <div class="sub">${esc(local)}</div>
 <div class="sub" style="margin-top:2px">${esc(telefoneBonito(l.telefone))}${l.cpf_mascarado ? ` · CPF ${esc(l.cpf_mascarado)}` : ''}</div>
-<div style="margin-top:8px">${tagTemp(l.temperatura)}${l.origem === 'porta' ? `<span class="tag tag-ouro">porta do CTN${l.matricula_ctn ? ` · ${esc(l.matricula_ctn)}` : ''}</span>` : l.origem === 'indicacao' ? '<span class="tag t-f">indicação</span>' : ''}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou contato</span>'}${l._pend ? `<span class="tag t-n">${ic('clock')} ${l._pend} na fila</span>` : ''}</div>
+<div style="margin-top:8px">${tagTemp(l.temperatura)}${l.origem === 'porta' ? `<span class="tag tag-ouro">residência do CTN${l.matricula_ctn ? ` · ${esc(l.matricula_ctn)}` : ''}</span>` : l.origem === 'indicacao' ? '<span class="tag t-f">indicação</span>' : ''}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou contato</span>'}${l._pend ? `<span class="tag t-n">${ic('clock')} ${l._pend} na fila</span>` : ''}</div>
 ${aberto ? `<div class="row" style="margin-top:14px;gap:10px"><button type="button" class="btn b-dark btn-p flex1" data-acao="visita" data-id="${id}">${ic('clipboard-check')} Registrar visita</button><button type="button" class="btn b-lime btn-p flex1" data-acao="venda" data-id="${id}">${ic('trophy')} Venda</button></div>` : ''}
 <div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(l.telefone)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(l.telefone)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div>
 ${aberto ? `<div style="margin-top:10px">${botaoCadastro()}</div>` : ''}</div>
@@ -387,7 +387,7 @@ export function telaVenda(f) {
   return `<main class="wrap sem-tab">
 <div class="row entre"><div class="row" style="gap:6px"><button type="button" class="ico-btn" data-acao="fechar-venda" aria-label="Fechar sem salvar" style="margin-left:-12px">${ic('x')}</button><h1 style="font-size:23px">${corrigindo ? 'Corrigir venda' : 'Registrar venda'}</h1></div>
 <span id="tag-fila">${fila ? `<span class="tag t-m tag-topo">${ic('clock')} ${fila} na fila</span>` : (!navigator.onLine ? `<span class="tag t-n tag-topo">${ic('wifi-off')} sem sinal</span>` : '')}</span></div>
-${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusada: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve de novo.</div>` : ''}
+${corrigindo && f.motivoRecusa ? `<div class="banner banner-ruim">Recusada: ${esc(textoRecusa(f.motivoRecusa))}. Corrija e salve novamente.</div>` : ''}
 ${cli}
 <form id="form-venda" novalidate autocomplete="off">
 <div class="lbl">Tipo</div>
@@ -397,7 +397,7 @@ ${campo('v-nome', 'Nome do cliente', f.nome, 'type="text" autocapitalize="words"
 ${campo('v-tel', 'Telefone', f.telefoneMascara, 'type="tel" inputmode="numeric" placeholder="(11) 9____-____" aria-describedby="v-tel-ajuda"')}
 <div id="v-tel-ajuda" class="ajuda" role="status"></div>
 <div class="row" style="gap:10px;align-items:flex-end"><div class="flex1">${campo('v-cpf', 'CPF', f.cpf, `type="text" inputmode="numeric" placeholder="${f.cpfMascaradoAtual ? esc(f.cpfMascaradoAtual) : '000.000.000-00'}" aria-describedby="v-cpf-ajuda"`)}</div><div style="width:42%">${campo('v-mat', 'Matrícula', f.matricula, 'type="text" inputmode="numeric" placeholder="Só números" maxlength="20"')}</div></div>
-<div id="v-cpf-ajuda" class="ajuda">${f.cpfMascaradoAtual ? `CPF já anotado (${esc(f.cpfMascaradoAtual)}): só preencha se for outro.` : 'Precisa do CPF ou da matrícula (um dos dois) para achar no CTN.'}</div>
+<div id="v-cpf-ajuda" class="ajuda">${f.cpfMascaradoAtual ? `CPF já registrado (${esc(f.cpfMascaradoAtual)}): só preencha se for outro.` : 'Precisa do CPF ou da matrícula (um dos dois) para achar no CTN.'}</div>
 <div class="row" style="gap:10px;align-items:flex-end"><div class="flex1">${campo('v-dia', 'Dia da venda', f.dataVenda, `type="date" max="${esc(f.hoje)}"`)}</div><div class="flex1">${campo('v-hora', 'Hora', f.horaVenda, 'type="time" step="60"')}</div></div>
 <details class="recolhe" ${f.ruaTexto || f.rua || f.livre ? 'open' : ''}><summary class="lbl">Endereço (opcional) ${ic('chevron-down')}</summary>${htmlEndereco('v', f)}</details>
 ${campo('v-email', 'E-mail (opcional)', f.email, 'type="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="nome@email.com"')}
@@ -428,7 +428,7 @@ export function cartaoRota(st) {
   else if (problemas.length) { titulo = 'Rota com problema'; cor = 't-m'; }
   else { titulo = 'Rota ligada'; cor = 't-g'; }
   const fila = Number(st.pendentes || 0) + Number(st.estadosPendentes || 0);
-  const linha = [ultimo ? `último ponto ${hora(ultimo)}` : 'sem ponto ainda', fila ? `${fila} na fila` : 'nada na fila', st.temRede === false ? 'sem internet (guarda e manda depois)' : ''].filter(Boolean).join(' · ');
+  const linha = [ultimo ? `último ponto ${hora(ultimo)}` : 'sem ponto ainda', fila ? `${fila} na fila` : 'nada na fila', st.temRede === false ? 'sem internet (fica guardado e é enviado depois)' : ''].filter(Boolean).join(' · ');
   return `<div class="card rota-card" style="margin-top:12px"><div class="row entre" style="padding:12px 16px 4px"><span class="tag ${cor}" style="margin:0;padding:5px 10px;font-size:12.5px">${ic('route')} ${titulo}</span>${st.ativo ? `<button type="button" class="link-mini" data-acao="rota-enviar" style="margin:0">Enviar agora</button>` : `<button type="button" class="btn btn-p b-lime" style="width:auto;min-height:40px" data-acao="rota-ligar">Ligar</button>`}</div>
 <div class="sub" style="padding:0 16px 10px;font-size:12.5px">${esc(linha)}${st.ultimoErro ? ` · ${esc(st.ultimoErro)}` : ''}</div>${problemas.join('')}</div>`;
 }
@@ -456,7 +456,7 @@ ${cardVendas({ comFaltam: true })}
 ${r.length ? `<div>${ic('alert-circle')}<span class="flex1" style="font-weight:600">Para corrigir</span><span class="val" style="color:#A8301F;font-weight:700">${r.length}</span></div>` : ''}
 </div>
 ${E.ultimoErro && !E.demo ? `<div class="banner banner-alerta">${esc(E.ultimoErro)}</div>` : ''}
-${E.precisaSenha && !E.demo ? `<div class="banner banner-alerta">Sessão venceu: o que você anotar fica guardado no celular. Com sinal, digite a senha para enviar. <button type="button" class="link-mini" data-acao="digitar-senha">Digitar senha</button></div>` : ''}
+${E.precisaSenha && !E.demo ? `<div class="banner banner-alerta">Sessão expirada: o que você registrar fica guardado no celular. Com sinal, digite a senha para enviar. <button type="button" class="link-mini" data-acao="digitar-senha">Digitar senha</button></div>` : ''}
 ${E.persistido === false && !E.demo ? `<div class="banner banner-alerta">${ic('alert-triangle')} Este navegador pode apagar os dados do app se o celular ficar sem espaço. Envie a fila sempre que tiver sinal e instale o app na tela inicial.</div>` : ''}
 <button type="button" class="btn b-dark" style="margin-top:10px" data-acao="enviar" ${E.sincronizando ? 'disabled' : ''}>${ic('send')} Enviar agora</button>
 
@@ -478,7 +478,7 @@ ${rodapeDemo()}
 function rotuloEvento(ev) {
   const l = carteira().find((x) => x.lead_id === ev.lead_id);
   const nome = l ? l.nome : (ev.nome || 'lead');
-  const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção', venda: 'Venda', porta: 'Porta batida', rua_concluida: 'Rua concluída', rua_reaberta: 'Rua reaberta' }[ev.tipo] || ev.tipo;
+  const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção', venda: 'Venda', porta: 'Visita registrada', rua_concluida: 'Rua concluída', rua_reaberta: 'Rua reaberta' }[ev.tipo] || ev.tipo;
   if (ev.tipo === 'porta' && !l) return `${t} · nº ${ev.numero || ''}${ev.m ? ` · ${ev.m}` : ''}`;
   if (ev.tipo === 'rua_concluida' || ev.tipo === 'rua_reaberta') return t;
   return `${t} · ${nome}`;

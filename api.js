@@ -33,7 +33,7 @@ export async function chamar(acao, dados = {}, { timeoutMs = 30000 } = {}) {
       const j = JSON.parse(texto);
       if (j && typeof j === 'object') return j;
     } catch (_) { /* cai abaixo */ }
-    return { ok: false, erro: { codigo: 'resposta_invalida', mensagem: 'O servidor respondeu algo estranho. Tentamos de novo depois.' } };
+    return { ok: false, erro: { codigo: 'resposta_invalida', mensagem: 'Resposta inválida do servidor. Uma nova tentativa será feita.' } };
   } catch (_) {
     return { ok: false, erro: { codigo: 'sem_rede', mensagem: 'Sem internet agora.' } };
   } finally {

@@ -20,10 +20,10 @@ const ESCALA = {
   ex: ['#F7D9C4', '#F2AE83', '#E8743B', '#B5451B'], todos: ['#F7D9C4', '#F2AE83', '#E8743B', '#B5451B'],
   filiado: ['#D3EBDC', '#8FCBA6', '#2E8B57', '#1B5E3A'], alvo: ['#F8EBC0', '#F0D27A', '#E3A512', '#A87400'],
 };
-const FILTROS = [['todos', 'Todos'], ['ex', 'Ex-filiados'], ['filiado', 'Filiados'], ['alvo', 'Portas de ouro']];
-const ROTULO_NUM = { todos: 'casas no mapa', ex: 'ex-filiados', filiado: 'filiados', alvo: 'portas de ouro' };
+const FILTROS = [['todos', 'Todos'], ['ex', 'Ex-filiados'], ['filiado', 'Filiados'], ['alvo', 'Elegíveis']];
+const ROTULO_NUM = { todos: 'residências mapeadas', ex: 'ex-filiados', filiado: 'filiados', alvo: 'ex-filiados elegíveis' };
 const SIT = {
-  concluida: ['concluída', 't-g'], em_andamento: ['em andamento', 't-m'], nao_iniciada: ['não iniciada', 't-n'], reabrir: ['bater de novo', 't-o'],
+  concluida: ['concluída', 't-g'], em_andamento: ['em andamento', 't-m'], nao_iniciada: ['não iniciada', 't-n'], reabrir: ['revisita recomendada', 't-o'],
 };
 // Códigos iguais aos do servidor (14.10, filtros do lider_portas_lista/resumo/excel)
 const FAIXA_DES = [['', 'Todas'], ['ate_3m', 'Até 3 meses'], ['3a6m', '3 a 6 meses'], ['6a12m', '6 a 12 meses'], ['1a2a', '1 a 2 anos'], ['mais_2a', 'Mais de 2 anos'], ['periodo', 'De / até…']];
@@ -31,11 +31,11 @@ const FAIXA_MESES = [['', 'Todos'], ['ate_3', 'Até 3 meses'], ['3a6', '3 a 6 me
 const FAIXA_DEP = [['', 'Todos'], ['sem', 'Sem dependentes'], ['com', 'Com dependentes']];
 const MOTIVOS_COMUNS = ['Pediu cancelamento', 'Inadimplência', 'Não usava os serviços', 'Insatisfação', 'Questões financeiras'];
 const PAGAMENTOS_COMUNS = ['Boleto', 'Cartão de crédito', 'Débito automático', 'Pix'];
-const SITUACOES_CASA = [['', 'Todas'], ['nao_batida', 'Não batida'], ['batida', 'Batida'], ['retorno', 'Com retorno']];
+const SITUACOES_CASA = [['', 'Todas'], ['nao_batida', 'Não visitada'], ['batida', 'Visitada'], ['retorno', 'Com retorno']];
 const CORES_AV = [['#FDE7DB', '#8A3B12'], ['#E4F3E8', '#1D6B3C'], ['#FFF0D2', '#8A5A00'], ['#E0EEFA', '#24578A']];
 
 // ---------- contexto (lider.js passa as funções dele) ----------
-let CTX = { api: null, janela: null, toast: null, textoErro: (r) => (r && r.erro && r.erro.mensagem) || 'Não deu certo agora.', vendedores: () => [], sessao: () => null, demo: false };
+let CTX = { api: null, janela: null, toast: null, textoErro: (r) => (r && r.erro && r.erro.mensagem) || 'Não foi possível concluir agora.', vendedores: () => [], sessao: () => null, demo: false };
 export function configurarMapeamento(ctx) { CTX = { ...CTX, ...ctx }; }
 
 // ---------- estado da tela (memória da sessão do líder) ----------
@@ -220,23 +220,23 @@ function hull(pts) {
 // ---------- casca da tela ----------
 function nivelLadder() {
   const z = MV.mapa ? MV.mapa.getZoom() : 12;
-  if (MP.r != null && (MP.modo === 'rua' || MP.modo === 'lista' || MP.modo === 'ficha')) return z >= 16 ? 'Casas' : 'Rua';
-  if (MP.modo === 'lista' && MP.listaDe && MP.listaDe.tipo === 'bairro') return z >= 16 ? 'Casas' : 'Bairro';
+  if (MP.r != null && (MP.modo === 'rua' || MP.modo === 'lista' || MP.modo === 'ficha')) return z >= 16 ? 'Residências' : 'Rua';
+  if (MP.modo === 'lista' && MP.listaDe && MP.listaDe.tipo === 'bairro') return z >= 16 ? 'Residências' : 'Bairro';
   if (MP.bairro) return 'Bairro';
   return 'Cidade';
 }
 function htmlLadder() {
   const n = nivelLadder();
-  const ordem = ['Cidade', 'Bairro', 'Rua', 'Casas'];
+  const ordem = ['Cidade', 'Bairro', 'Rua', 'Residências'];
   const k = ordem.indexOf(n);
-  const pode = { Cidade: true, Bairro: !!MP.bairro, Rua: MP.r != null, Casas: MP.r != null };
+  const pode = { Cidade: true, Bairro: !!MP.bairro, Rua: MP.r != null, 'Residências': MP.r != null };
   return ordem.map((t, i) => `<button type="button" class="${t === n ? 'on' : i < k ? 'feito' : ''}" data-mp="nivel" data-v="${t}" ${pode[t] ? '' : 'disabled'} aria-pressed="${t === n}">${t}</button>`).join('');
 }
 function htmlTopo() {
   const sub = {
-    cidade: `${esc(nomeUnidade())} · portas do CTN de ex-filiados e filiados`,
-    bairro: `${esc(MP.bairro || '')} · cor = ${esc(ROTULO_NUM[MP.filtro === 'todos' ? 'ex' : MP.filtro])} · marca = andamento da equipe`,
-    rua: `${esc((ruaR(MP.r) || {}).rua || '')} · cada ponto é uma casa do CTN`,
+    cidade: `${esc(nomeUnidade())} · residências do CTN de ex-filiados e filiados`,
+    bairro: `${esc(MP.bairro || '')} · cor = ${esc(ROTULO_NUM[MP.filtro === 'todos' ? 'ex' : MP.filtro])} · marcador = andamento da equipe`,
+    rua: `${esc((ruaR(MP.r) || {}).rua || '')} · cada ponto é uma residência do CTN`,
     lista: 'Busca · relação e lista de nomes (a busca aceita sem acento)',
     ficha: 'Ficha do CTN · os mesmos dados que o líder confere no CTN',
   }[MP.modo];
@@ -254,8 +254,8 @@ function htmlSugestoes() {
   if (!s) return '';
   if (s.carregando) return '<div class="si"><span class="sub">Buscando…</span></div>';
   if (s.erro) return `<div class="si"><span class="sub">${esc(s.erro)}</span></div>`;
-  const ruas = (s.ruas || []).slice(0, 8).map((x, i) => `<button type="button" class="si ${i === 0 ? 'on' : ''}" data-mp="sug-rua" data-r="${esc(x.r)}">${ic('road')}<span><b>${esc(x.rua)}</b><span class="s">rua · ${esc(x.bairro || '')}${x.n_min ? ` · nº ${fmt(x.n_min)} a ${fmt(x.n_max)}` : ''} · ${fmt(x.alvos)} ${num(x.alvos) === 1 ? 'porta' : 'portas'} de ouro</span></span></button>`);
-  const bairros = (s.bairros || []).slice(0, 5).map((b) => `<button type="button" class="si" data-mp="sug-bairro" data-b="${esc(b.bairro)}">${ic('map-2')}<span><b>${esc(b.bairro)}</b><span class="s">bairro · ${fmt(num(b.filiados) + num(b.ex))} casas · ${fmt(b.alvos)} ${num(b.alvos) === 1 ? 'porta' : 'portas'} de ouro</span></span></button>`);
+  const ruas = (s.ruas || []).slice(0, 8).map((x, i) => `<button type="button" class="si ${i === 0 ? 'on' : ''}" data-mp="sug-rua" data-r="${esc(x.r)}">${ic('road')}<span><b>${esc(x.rua)}</b><span class="s">rua · ${esc(x.bairro || '')}${x.n_min ? ` · nº ${fmt(x.n_min)} a ${fmt(x.n_max)}` : ''} · ${fmt(x.alvos)} ${num(x.alvos) === 1 ? 'ex-filiado elegível' : 'ex-filiados elegíveis'}</span></span></button>`);
+  const bairros = (s.bairros || []).slice(0, 5).map((b) => `<button type="button" class="si" data-mp="sug-bairro" data-b="${esc(b.bairro)}">${ic('map-2')}<span><b>${esc(b.bairro)}</b><span class="s">bairro · ${fmt(num(b.filiados) + num(b.ex))} residências · ${fmt(b.alvos)} ${num(b.alvos) === 1 ? 'ex-filiado elegível' : 'ex-filiados elegíveis'}</span></span></button>`);
   const tudo = [...ruas, ...bairros];
   return tudo.length ? tudo.join('') : '<div class="si"><span class="sub">Nenhuma rua ou bairro com esse nome na unidade.</span></div>';
 }
@@ -264,21 +264,21 @@ function htmlLegenda() {
   const n = nivelLadder();
   if (n === 'Cidade') {
     return `<div class="lt">Cada bairro</div><div class="row" style="gap:12px"><span><i class="dot" style="background:${VERDE}"></i>Filiados</span><span><i class="dot" style="background:${EX}"></i>Ex-filiados</span></div>
-<div class="row" style="gap:8px;margin-top:6px"><span class="heatbar" style="background:linear-gradient(90deg,${corF()}00,${corF()}B3)"></span><span>mancha = onde há mais ${esc(MP.filtro === 'todos' ? 'ex' : ROTULO_NUM[MP.filtro])}</span></div>
-<div style="margin-top:4px;color:#6B7C72">número = ${esc(ROTULO_NUM[MP.filtro])}</div>${MP.atraso ? `<div class="row" style="gap:6px;margin-top:4px"><i class="dot" style="background:${ATRASO}"></i>filiados em atraso</div>` : ''}`;
+<div class="row" style="gap:8px;margin-top:6px"><span class="heatbar" style="background:linear-gradient(90deg,${corF()}00,${corF()}B3)"></span><span>Intensidade da cor = concentração de ${esc(MP.filtro === 'todos' ? 'ex-filiados' : ROTULO_NUM[MP.filtro])}</span></div>
+<div style="margin-top:4px;color:#6B7C72">Número = ${esc(ROTULO_NUM[MP.filtro])}</div>${MP.atraso ? `<div class="row" style="gap:6px;margin-top:4px"><i class="dot" style="background:${ATRASO}"></i>filiados em atraso</div>` : ''}`;
   }
-  if (n === 'Casas' || (n === 'Rua' && listaAtual())) {
-    return `<div class="lt">Casas</div>
+  if (n === 'Residências' || (n === 'Rua' && listaAtual())) {
+    return `<div class="lt">Residências</div>
 <div class="row" style="gap:6px"><i class="dot" style="background:${VERDE};width:11px;height:11px"></i>filiado</div>
-<div class="row" style="gap:6px;margin-top:3px">${svgCasa('alvo', false, 16)}porta de ouro (ex)</div>
-<div class="row" style="gap:6px;margin-top:3px">${svgCasa('alvo', true, 16)}porta de ouro já batida</div>
-<div class="row" style="gap:6px;margin-top:3px">${svgCasa('nv', false, 16)}ex, não visitar</div>
+<div class="row" style="gap:6px;margin-top:3px">${svgCasa('alvo', false, 16)}ex-filiado elegível</div>
+<div class="row" style="gap:6px;margin-top:3px">${svgCasa('alvo', true, 16)}ex-filiado elegível visitado</div>
+<div class="row" style="gap:6px;margin-top:3px">${svgCasa('nv', false, 16)}ex-filiado não elegível</div>
 ${MP.atraso ? `<div class="row" style="gap:6px;margin-top:3px">${svgCasa('filiado', false, 16, true)}filiado em atraso</div>` : ''}
-<div style="margin-top:6px;color:#6B7C72">par de um lado, ímpar do outro</div>`;
+<div style="margin-top:6px;color:#6B7C72">numeração par de um lado, ímpar do outro</div>`;
   }
   const esc4 = ESCALA[MP.filtro];
-  return `<div class="lt">${esc(ROTULO_NUM[MP.filtro === 'todos' ? 'ex' : MP.filtro])} por 100 m de rua</div><div class="row" style="gap:0">${esc4.map((e) => `<span style="width:34px;height:8px;background:${e};display:inline-block"></span>`).join('')}</div>
-<div class="row" style="justify-content:space-between;width:136px;color:#6B7C72;font-size:11px;margin-top:2px"><span>poucos</span><span>muitos</span></div>
+  return `<div class="lt">${esc(ROTULO_NUM[MP.filtro === 'todos' ? 'ex' : MP.filtro])} a cada 100 m de rua</div><div class="row" style="gap:0">${esc4.map((e) => `<span style="width:34px;height:8px;background:${e};display:inline-block"></span>`).join('')}</div>
+<div class="row" style="justify-content:space-between;width:136px;color:#6B7C72;font-size:11px;margin-top:2px"><span>menor concentração</span><span>maior</span></div>
 <div class="lt" style="margin-top:8px">Equipe</div>
 <div class="row" style="gap:6px">${svgMarca('concluida', 18)}concluída</div>
 <div class="row" style="gap:6px;margin-top:3px">${svgMarca('em_andamento', 18)}em andamento</div>
@@ -300,7 +300,7 @@ function svgCasa(c, batida, t = 18, atraso = false) {
 export function htmlMapeamento() {
   return `<div class="mp" id="mp">${htmlTopo()}
 <div class="mp-corpo">
-<div class="card map mp-mapa-card"><div id="mapa-mp" role="region" aria-label="Mapa das portas da unidade"></div>
+<div class="card map mp-mapa-card"><div id="mapa-mp" role="region" aria-label="Mapa das residências da unidade"></div>
 <div class="ladder mp-ladder" id="mp-ladder" role="group" aria-label="Nível do mapa">${htmlLadder()}</div>
 <div class="ladder mp-camadas" id="mp-camadas">${htmlCamadas()}</div>
 <div class="zbtn mp-zbtn"><button type="button" data-mp="zoom-mais" aria-label="Aproximar">${ic('plus')}</button><button type="button" data-mp="zoom-menos" aria-label="Afastar">${ic('minus')}</button><button type="button" data-mp="enquadrar" aria-label="Ver a unidade inteira">${ic('current-location')}</button><button type="button" data-mp="com-nomes" aria-pressed="${MP.comNomes}" aria-label="Mapa com os nomes das ruas" title="Mapa com os nomes das ruas">${ic('stack-2')}</button></div>
@@ -317,7 +317,7 @@ function htmlCamadas() {
 
 // ---------- painéis ----------
 function htmlPainel() {
-  const erro = MP.erro ? `<div class="banner" style="background:#FDE3DF;color:#7E2214;margin:0"><b>${esc(MP.erro)}</b><div style="margin-top:8px"><button type="button" class="btn b-dark" data-mp="tentar">${ic('refresh')} Tentar de novo</button></div></div>` : '';
+  const erro = MP.erro ? `<div class="banner" style="background:#FDE3DF;color:#7E2214;margin:0"><b>${esc(MP.erro)}</b><div style="margin-top:8px"><button type="button" class="btn b-dark" data-mp="tentar">${ic('refresh')} Tentar novamente</button></div></div>` : '';
   const fn = { cidade: painelCidade, bairro: painelBairro, rua: painelRua, lista: painelLista, ficha: painelFicha }[MP.modo] || painelCidade;
   return `${erro}${fn()}`;
 }
@@ -351,15 +351,15 @@ function painelCidade() {
     if (ks.length > 1) porUni = `<div class="s">${ks.map((k) => `${esc(k)} ${fmt(u[k])}`).join(' + ')} = ${fmt(casas)}</div>`;
   }
   return `<div class="grid mp-cards">
-<div class="card dark"><div class="k">Casas no mapa · ${esc(nomeUnidade())}</div><div class="n">${fmt(casas)}</div>
+<div class="card dark"><div class="k">Residências mapeadas · ${esc(nomeUnidade())}</div><div class="n">${fmt(casas)}</div>
 <div class="row" style="gap:18px;margin-top:10px"><div><div class="k"><i class="dot" style="background:#5BC48A"></i>Filiados</div><div class="n2">${fmt(t.filiados)}</div></div>
 <div><div class="k"><i class="dot" style="background:${EX}"></i>Ex-filiados</div><div class="n2">${fmt(t.ex)}</div></div></div>
 <div class="s" style="margin-top:8px">${fmt(t.filiados)} + ${fmt(t.ex)} = ${fmt(casas)} · ${fmt(its.length)} bairros</div>${porUni}</div>
-<div class="card lime"><div class="row" style="justify-content:space-between"><div><div class="k">Portas de ouro (ex que podemos bater)</div><div class="n">${fmt(t.alvos)}</div></div><span class="mp-estrela">${ic('star', 'ic-cheio')}</span></div>
-<div class="s">${fmt(t.ex)} ex = ${fmt(t.alvos)} portas de ouro + ${fmt(fora)} fora (refiliou, mudou, faleceu, com a interna)</div></div>
-${MP.atraso ? `<div class="card"><div class="row" style="justify-content:space-between"><div class="k"><i class="dot" style="background:${ATRASO}"></i>Filiados com mensalidade em atraso</div><b style="font-size:20px">${fmt(t.atraso)}</b></div><div class="s">de ${fmt(t.filiados)} filiados · camada só do líder, para abordagem (nunca mostra valor)</div></div>` : ''}
-<div class="card" style="padding:14px 16px"><div class="lbl" style="display:flex;justify-content:space-between;align-items:center">Bairros com mais portas de ouro<button type="button" class="mp-link" data-mp="ver-todos-bairros">${MP.verTodosBairros ? 'ver só 5' : 'ver todos'}</button></div><div class="${MP.verTodosBairros ? 'mp-rola' : ''}">${rank}</div></div>
-${t.sem_posicao ? `<div class="note" style="margin:0 4px">${ic('map-pin-off')} ${fmt(t.sem_posicao)} casas sem posição (CEP ou número não achado) ficam fora do mapa.</div>` : ''}
+<div class="card lime"><div class="row" style="justify-content:space-between"><div><div class="k">Elegíveis para refiliação</div><div class="n">${fmt(t.alvos)}</div></div><span class="mp-estrela">${ic('star', 'ic-cheio')}</span></div>
+<div class="s">${fmt(t.ex)} ex-filiados = ${fmt(t.alvos)} elegíveis + ${fmt(fora)} não elegíveis (refiliado, mudança de endereço, falecimento ou em negociação com a equipe interna)</div></div>
+${MP.atraso ? `<div class="card"><div class="row" style="justify-content:space-between"><div class="k"><i class="dot" style="background:${ATRASO}"></i>Filiados com mensalidade em atraso</div><b style="font-size:20px">${fmt(t.atraso)}</b></div><div class="s">de ${fmt(t.filiados)} filiados · camada exclusiva do líder, para abordagem (o valor nunca é exibido)</div></div>` : ''}
+<div class="card" style="padding:14px 16px"><div class="lbl" style="display:flex;justify-content:space-between;align-items:center">Bairros com mais ex-filiados elegíveis<button type="button" class="mp-link" data-mp="ver-todos-bairros">${MP.verTodosBairros ? 'ver os 5 primeiros' : 'ver todos'}</button></div><div class="${MP.verTodosBairros ? 'mp-rola' : ''}">${rank}</div></div>
+${t.sem_posicao ? `<div class="note" style="margin:0 4px">${ic('map-pin-off')} ${fmt(t.sem_posicao)} residências sem localização (CEP ou número não encontrado) não aparecem no mapa.</div>` : ''}
 </div>`;
 }
 
@@ -380,17 +380,17 @@ function painelBairro() {
   const top = ruas.slice().sort((a, b2) => valorF(b2, MP.filtro === 'todos' ? 'ex' : MP.filtro) - valorF(a, MP.filtro === 'todos' ? 'ex' : MP.filtro)).slice(0, 6);
   const fRot = MP.filtro === 'todos' ? 'ex' : MP.filtro;
   const linhas = top.map((x) => `<tr class="clica ${x.r === MP.r ? 'sel' : ''}" data-mp="abrir-rua" data-r="${esc(x.r)}" tabindex="0"><td><b>${esc(corta(nomeCurto(x.rua), 24))}</b></td><td>${fmt(valorF(x, fRot))}</td><td>${fmt(x.alvos)}</td><td>${tagSit(x.situacao)}</td></tr>`).join('');
-  const titCol = { ex: 'Ex', filiado: 'Filiados', alvo: 'Ouro' }[fRot];
+  const titCol = { ex: 'Ex-filiados', filiado: 'Filiados', alvo: 'Elegíveis' }[fRot];
   return `${crumb()}<div class="grid mp-cards">
-<div class="card dark"><div class="k">Casas no mapa · ${esc(b.bairro)}</div><div class="n">${fmt(casas)}</div>
-<div class="row" style="gap:18px;margin-top:8px"><div><div class="k"><i class="dot" style="background:#5BC48A"></i>Filiados</div><div class="n2">${fmt(b.filiados)}</div></div><div><div class="k"><i class="dot" style="background:${EX}"></i>Ex-filiados</div><div class="n2">${fmt(b.ex)}</div></div><div><div class="k">${ic('star', 'ic-cheio ic-ouro')} Ouro</div><div class="n2">${fmt(b.alvos)}</div></div></div>
-<div class="s" style="margin-top:6px">${fmt(b.filiados)} + ${fmt(b.ex)} = ${fmt(casas)} · ${fmt(b.ex)} ex = ${fmt(b.alvos)} ouro + ${fmt(num(b.ex) - num(b.alvos))} fora</div>
+<div class="card dark"><div class="k">Residências mapeadas · ${esc(b.bairro)}</div><div class="n">${fmt(casas)}</div>
+<div class="row" style="gap:18px;margin-top:8px"><div><div class="k"><i class="dot" style="background:#5BC48A"></i>Filiados</div><div class="n2">${fmt(b.filiados)}</div></div><div><div class="k"><i class="dot" style="background:${EX}"></i>Ex-filiados</div><div class="n2">${fmt(b.ex)}</div></div><div><div class="k">${ic('star', 'ic-cheio ic-ouro')} Elegíveis</div><div class="n2">${fmt(b.alvos)}</div></div></div>
+<div class="s" style="margin-top:6px">${fmt(b.filiados)} + ${fmt(b.ex)} = ${fmt(casas)} · ${fmt(b.ex)} ex-filiados = ${fmt(b.alvos)} elegíveis + ${fmt(num(b.ex) - num(b.alvos))} não elegíveis</div>
 ${MP.atraso ? `<div class="s"><i class="dot" style="background:${ATRASO}"></i>${fmt(b.atraso)} filiados em atraso</div>` : ''}</div>
 <div class="card" style="padding:14px 16px"><div class="lbl">Progresso da equipe no bairro</div>
-${carregandoRuas && !ruas.length ? '<div class="sub">Carregando as ruas…</div>' : `<div class="row" style="justify-content:space-between;font-size:13px"><span>Portas de ouro batidas</span><b>${fmt(pr.bat)} de ${fmt(pr.alvos)}</b></div><div class="bar" style="margin:6px 0 10px"><i style="width:${pr.alvos ? Math.round((100 * pr.bat) / pr.alvos) : 0}%;background:${ESCURO}"></i></div>
+${carregandoRuas && !ruas.length ? '<div class="sub">Carregando as ruas…</div>' : `<div class="row" style="justify-content:space-between;font-size:13px"><span>Ex-filiados elegíveis visitados</span><b>${fmt(pr.bat)} de ${fmt(pr.alvos)}</b></div><div class="bar" style="margin:6px 0 10px"><i style="width:${pr.alvos ? Math.round((100 * pr.bat) / pr.alvos) : 0}%;background:${ESCURO}"></i></div>
 <div class="row" style="gap:6px"><div class="mini"><b>${pr.c.concluida}</b>concluídas</div><div class="mini"><b>${andamento}</b>em andamento</div><div class="mini"><b>${pr.c.nao_iniciada}</b>não iniciadas</div></div>
 <div class="s">${pr.c.concluida} + ${andamento} + ${pr.c.nao_iniciada} = ${pr.n} ruas · ${pr.ret} ${pr.ret === 1 ? 'retorno marcado' : 'retornos marcados'}</div>`}</div>
-<div class="card" style="padding:12px 14px"><div class="lbl">Ruas com mais ${esc(ROTULO_NUM[fRot])}</div>${linhas ? `<div class="rola"><table class="tb"><tr><th>Rua</th><th>${titCol}</th><th>Ouro</th><th>Situação</th></tr>${linhas}</table></div>` : '<div class="sub">Carregando…</div>'}</div>
+<div class="card" style="padding:12px 14px"><div class="lbl">Ruas com mais ${esc(ROTULO_NUM[fRot])}</div>${linhas ? `<div class="rola"><table class="tb"><tr><th>Rua</th><th>${titCol}</th><th>Elegíveis</th><th>Situação</th></tr>${linhas}</table></div>` : '<div class="sub">Carregando…</div>'}</div>
 <div class="row" style="gap:8px"><button type="button" class="btn b-out" style="flex:1" data-mp="ver-nomes-bairro">${ic('list')} Ver nomes do bairro</button></div>
 </div>`;
 }
@@ -413,7 +413,7 @@ function ondeParouDe(x, lista) {
 function quemQuando(x) {
   const por = Array.isArray(x.por) ? x.por.filter(Boolean) : [];
   const q = por.length > 1 ? `${por.slice(0, -1).join(', ')} e ${por[por.length - 1]}` : por[0] || '';
-  const u = x.ultima_batida_em ? `última batida ${dataCurta(x.ultima_batida_em)} às ${horaCurta(x.ultima_batida_em)}` : '';
+  const u = x.ultima_batida_em ? `última visita em ${dataCurta(x.ultima_batida_em)} às ${horaCurta(x.ultima_batida_em)}` : '';
   return [q, u].filter(Boolean).join(' · ');
 }
 function painelRua() {
@@ -422,22 +422,22 @@ function painelRua() {
   const lista = MP.listas.get(listaKey({ tipo: 'r', valor: MP.r }));
   const nv = num(x.ex) - num(x.alvos); const falta = num(x.alvos) - num(x.alvos_batidos);
   const op = ondeParouDe(x, lista);
-  const lado = (rot, l, mx, ini) => `<div class="lado"><div class="k">${rot}</div><b>${l ? `${fmt(l.de)} → ${fmt(l.ate)}` : 'ainda não'}</b><div class="s">${l ? (mx > l.ate ? `falta ${fmt(l.ate + 2)} → ${fmt(mx)}` : 'lado inteiro') : mx ? `${fmt(ini)} → ${fmt(mx)}` : ''}</div></div>`;
+  const lado = (rot, l, mx, ini) => `<div class="lado"><div class="k">${rot}</div><b>${l ? `${fmt(l.de)} → ${fmt(l.ate)}` : 'sem visitas'}</b><div class="s">${l ? (mx > l.ate ? `pendente: ${fmt(l.ate + 2)} → ${fmt(mx)}` : 'lado completo') : mx ? `${fmt(ini)} → ${fmt(mx)}` : ''}</div></div>`;
   const rets = lista && lista.retornos;
   const retHtml = rets && rets.length ? rets.map((t) => `<div class="ret"><b>nº ${esc(t.numero)}</b><span>${esc(t.vendedor_nome || '')} · ${dataCurta(t.quando)} às ${horaCurta(t.quando)}</span>${t.temperatura ? `<span class="tag ${{ quente: 't-q', morno: 't-m', frio: 't-f' }[t.temperatura] || 't-n'}">${esc(t.temperatura)}</span>` : ''}</div>`).join('')
     : `<div class="sub">${num(x.retornos) ? `${fmt(x.retornos)} ${num(x.retornos) === 1 ? 'retorno marcado' : 'retornos marcados'} nesta rua.` : 'Nenhum retorno marcado nesta rua.'}</div>`;
   return `${crumb()}<div class="grid mp-cards" style="gap:12px">
 <div class="card" style="padding:14px 16px"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="mp-titulo">${esc(x.rua)}</div><div class="s">${x.n_min ? `nº ${fmt(x.n_min)} a ${fmt(x.n_max)} · ` : ''}${esc(x.bairro || '')}${x.cep ? ` · CEP ${esc(cepBonito(x.cep))}` : ''}</div></div>${tagSit(x.situacao)}</div>
-<div class="row" style="gap:8px;margin-top:12px"><div class="cnt"><b style="color:${VERDE}">${fmt(x.filiados)}</b>filiados</div><div class="cnt"><b style="color:${EX}">${fmt(x.ex)}</b>ex-filiados</div><div class="cnt"><b>${fmt(num(x.filiados) + num(x.ex))}</b>casas</div></div>
-<div class="s" style="margin-top:6px">${fmt(x.filiados)} + ${fmt(x.ex)} = ${fmt(num(x.filiados) + num(x.ex))} · ${fmt(x.ex)} ex = ${fmt(x.alvos)} ouro + ${fmt(nv)} não visitar</div>
+<div class="row" style="gap:8px;margin-top:12px"><div class="cnt"><b style="color:${VERDE}">${fmt(x.filiados)}</b>filiados</div><div class="cnt"><b style="color:${EX}">${fmt(x.ex)}</b>ex-filiados</div><div class="cnt"><b>${fmt(num(x.filiados) + num(x.ex))}</b>residências</div></div>
+<div class="s" style="margin-top:6px">${fmt(x.filiados)} + ${fmt(x.ex)} = ${fmt(num(x.filiados) + num(x.ex))} · ${fmt(x.ex)} ex-filiados = ${fmt(x.alvos)} elegíveis + ${fmt(nv)} não elegíveis</div>
 ${MP.atraso && num(x.atraso ?? x.em_atraso) ? `<div class="s"><i class="dot" style="background:${ATRASO}"></i>${fmt(x.atraso)} filiados em atraso</div>` : ''}</div>
-<div class="card lime" style="padding:14px 16px"><div class="row" style="justify-content:space-between"><div class="k">Portas de ouro batidas</div><b style="font-size:22px">${fmt(x.alvos_batidos)} de ${fmt(x.alvos)}</b></div>
-<div class="bar" style="margin:8px 0 4px;background:rgba(15,61,46,.15)"><i style="width:${num(x.alvos) ? Math.round((100 * num(x.alvos_batidos)) / num(x.alvos)) : 0}%;background:${ESCURO}"></i></div><div class="s">${fmt(x.alvos_batidos)} batidas + ${fmt(falta)} faltam = ${fmt(x.alvos)}</div></div>
-<div class="card" style="padding:14px 16px"><div class="lbl">Onde parou</div>
+<div class="card lime" style="padding:14px 16px"><div class="row" style="justify-content:space-between"><div class="k">Ex-filiados elegíveis visitados</div><b style="font-size:22px">${fmt(x.alvos_batidos)} de ${fmt(x.alvos)}</b></div>
+<div class="bar" style="margin:8px 0 4px;background:rgba(15,61,46,.15)"><i style="width:${num(x.alvos) ? Math.round((100 * num(x.alvos_batidos)) / num(x.alvos)) : 0}%;background:${ESCURO}"></i></div><div class="s">${fmt(x.alvos_batidos)} visitados + ${fmt(falta)} pendentes = ${fmt(x.alvos)}</div></div>
+<div class="card" style="padding:14px 16px"><div class="lbl">Última numeração visitada</div>
 <div class="row" style="gap:8px">${lado('Lado par', op.par, op.maxPar, 2)}${lado('Lado ímpar', op.imp, op.maxImp, 1)}</div>
 ${quemQuando(x) ? `<div class="s" style="margin-top:8px">${ic('users')} ${esc(quemQuando(x))}</div>` : ''}</div>
 <div class="card" style="padding:14px 16px"><div class="lbl">Retornos marcados${rets ? ` (${rets.length})` : ''}</div>${retHtml}</div>
-<div class="row mp-botoes" style="gap:8px"><button type="button" class="btn b-dark" style="flex:1" data-mp="mandar" data-rs="${esc(x.r)}">${ic('send')} Mandar a rua para…</button><button type="button" class="btn b-out" data-mp="ver-nomes">${ic('list')} Ver nomes</button></div>
+<div class="row mp-botoes" style="gap:8px"><button type="button" class="btn b-dark" style="flex:1" data-mp="mandar" data-rs="${esc(x.r)}">${ic('send')} Atribuir a rua a…</button><button type="button" class="btn b-out" data-mp="ver-nomes">${ic('list')} Ver nomes</button></div>
 </div>`;
 }
 
@@ -466,11 +466,11 @@ function painelLista() {
   const sub = x ? `${bairrosL.length > 1 ? `passa por ${bairrosL.length} bairros` : esc(x.bairro || '')}${x.n_min ? ` · nº ${fmt(x.n_min)} a ${fmt(x.n_max)}` : ''}` : `bairro · ${fmt((b && b.ruas) || new Set(lista.itens.map((p) => p.r)).size)} ruas`;
   const cont = { todos: base.length, ex: base.filter((p) => p.st !== 'filiado').length, filiado: base.filter((p) => p.st === 'filiado').length, alvo: base.filter((p) => p.alvo).length };
   const rel = `<div class="card" style="padding:14px 16px"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="mp-titulo">${esc(titulo)}</div><div class="s">${sub}</div></div><button type="button" class="chipp" data-mp="fechar-lista" aria-label="Fechar a lista">${ic('x')}</button></div>
-<div class="row" style="gap:8px;margin-top:12px"><div class="cnt"><b style="color:${VERDE}">${fmt(fil)}</b>filiados</div><div class="cnt"><b style="color:${EX}">${fmt(exs)}</b>ex-filiados</div><div class="cnt"><b style="color:#8A6100">${fmt(ouro)}</b>portas de ouro</div><div class="cnt"><b>${fmt(bat)}</b>batidas</div></div>
-<div class="s" style="margin-top:7px">${fmt(fil)} + ${fmt(exs)} = ${fmt(lista.itens.length)} casas · ${fmt(exs)} ex = ${fmt(ouro)} ouro + ${fmt(exs - ouro)} fora · ${fmt(bat)} de ${fmt(ouro)} batidas</div>
+<div class="row" style="gap:8px;margin-top:12px"><div class="cnt"><b style="color:${VERDE}">${fmt(fil)}</b>filiados</div><div class="cnt"><b style="color:${EX}">${fmt(exs)}</b>ex-filiados</div><div class="cnt"><b style="color:#8A6100">${fmt(ouro)}</b>elegíveis</div><div class="cnt"><b>${fmt(bat)}</b>visitados</div></div>
+<div class="s" style="margin-top:7px">${fmt(fil)} + ${fmt(exs)} = ${fmt(lista.itens.length)} residências · ${fmt(exs)} ex-filiados = ${fmt(ouro)} elegíveis + ${fmt(exs - ouro)} não elegíveis · ${fmt(bat)} de ${fmt(ouro)} elegíveis visitados</div>
 ${temFiltros() ? '<div class="s"><b>Com os filtros de "Mais filtros".</b></div>' : ''}
 ${lista.total > lista.itens.length ? `<div class="s">Mostrando ${fmt(lista.itens.length)} de ${fmt(lista.total)} (limite do servidor).</div>` : ''}</div>`;
-  const tabs = `<div class="filtros" role="group" aria-label="Mostrar">${FILTROS.map(([k, t]) => `<button type="button" data-mp="filtro" data-v="${k}" class="${MP.filtro === k ? 'on' : ''}" aria-pressed="${MP.filtro === k}">${k === 'alvo' ? ic('star', 'ic-cheio') : ''}${k === 'alvo' ? 'Ouro' : t} <small>${fmt(cont[k])}</small></button>`).join('')}</div>`;
+  const tabs = `<div class="filtros" role="group" aria-label="Mostrar">${FILTROS.map(([k, t]) => `<button type="button" data-mp="filtro" data-v="${k}" class="${MP.filtro === k ? 'on' : ''}" aria-pressed="${MP.filtro === k}">${k === 'alvo' ? ic('star', 'ic-cheio') : ''}${t} <small>${fmt(cont[k])}</small></button>`).join('')}</div>`;
   const motivos = [...new Set([...MOTIVOS_COMUNS, ...lista.itens.map((p) => p.mot).filter(Boolean)])].sort();
   const pags = [...new Set([...PAGAMENTOS_COMUNS, ...lista.itens.map((p) => p.pag).filter(Boolean)])].sort();
   const txt = (id, v, rot, lista2, ph) => `<label class="mp-f"><span>${rot}</span><input id="${id}" type="search" value="${esc(v)}" list="${id}-l" placeholder="${esc(ph)}" enterkeyhint="done"><datalist id="${id}-l">${lista2.map((m) => `<option value="${esc(m)}">`).join('')}</datalist></label>`;
@@ -479,34 +479,34 @@ ${lista.total > lista.itens.length ? `<div class="s">Mostrando ${fmt(lista.itens
   const nf = ['motivo', 'des', 'meses', 'dep', 'pag', 'sit'].filter((k) => F[k]).length;
   const filtrosHtml = `<div class="mp-filtros-bar"><button type="button" class="btn b-out btn-mini" data-mp="mais-filtros" aria-expanded="${MP.filtrosAbertos}">${ic('adjustments-horizontal')} Mais filtros${nf ? ` · ${nf}` : ''}</button>
 ${nf ? `<button type="button" class="mp-link" data-mp="limpar-filtros">limpar filtros</button>` : ''}<span style="flex:1"></span>
-<label class="mp-ordem"><select id="mp-ordem" aria-label="Ordem da lista"><option value="numero" ${MP.ordem === 'numero' ? 'selected' : ''}>ordem do número</option><option value="recente" ${MP.ordem === 'recente' ? 'selected' : ''}>saiu há menos tempo primeiro</option></select></label></div>
+<label class="mp-ordem"><select id="mp-ordem" aria-label="Ordem da lista"><option value="numero" ${MP.ordem === 'numero' ? 'selected' : ''}>ordem da numeração</option><option value="recente" ${MP.ordem === 'recente' ? 'selected' : ''}>desfiliação mais recente primeiro</option></select></label></div>
 ${MP.filtrosAbertos ? `<div class="card mp-filtros">
-${txt('mp-f-motivo', F.motivo, 'Motivo da saída (contém)', motivos, 'Todos')}
-${sel('mp-f-des', FAIXA_DES, F.des, 'Saiu há')}
+${txt('mp-f-motivo', F.motivo, 'Motivo da desfiliação (contém)', motivos, 'Todos')}
+${sel('mp-f-des', FAIXA_DES, F.des, 'Tempo desde a desfiliação')}
 ${F.des === 'periodo' ? `<div class="row" style="gap:6px"><label class="mp-f"><span>De</span><input type="date" id="mp-f-des_de" value="${esc(F.des_de)}"></label><label class="mp-f"><span>Até</span><input type="date" id="mp-f-des_ate" value="${esc(F.des_ate)}"></label></div>` : ''}
-${sel('mp-f-meses', FAIXA_MESES, F.meses, 'Tempo de filiado')}
+${sel('mp-f-meses', FAIXA_MESES, F.meses, 'Tempo de filiação')}
 ${sel('mp-f-dep', FAIXA_DEP, F.dep, 'Dependentes')}
 ${txt('mp-f-pag', F.pag, 'Forma de pagamento (contém)', pags, 'Todas')}
 ${sel('mp-f-sit', SITUACOES_CASA, F.sit, 'Situação')}
-<div class="note" style="grid-column:1/-1;margin:0">Motivo e tempo de saída valem só para ex-filiados. Os filtros valem para a lista, as casas no mapa, o Excel e o "Mandar para…".</div></div>` : ''}`;
+<div class="note" style="grid-column:1/-1;margin:0">Motivo e tempo desde a desfiliação valem só para ex-filiados. Os filtros valem para a lista, as residências no mapa, o Excel e o "Atribuir a…".</div></div>` : ''}`;
   const limite = MP.listaLimite;
   const linhas = vis.slice(0, limite).map((p, i) => linhaNome(p, i)).join('');
   const bairroSel = bairrosL.length > 1 ? `<label class="ordem"><select id="mp-lista-bairro" aria-label="Bairro"><option value="">Todos os bairros (${fmt(lista.itens.filter((p) => passaTopo(p)).length)})</option>${bairrosL.sort().map((bb) => `<option value="${esc(bb)}" ${MP.listaBairro === bb ? 'selected' : ''}>Bairro: ${esc(bb)} (${fmt(lista.itens.filter((p) => p.bai === bb && passaTopo(p)).length)})</option>`).join('')}</select></label>` : '';
   const rsDaLista = [...new Set(vis.map((p) => Number(p.r)))];
-  const dd = `<div class="dd"><button type="button" class="ddh" data-mp="lista-abrir" aria-expanded="${MP.listaAberta}">${ic('users')}<b>Escolha um nome</b><span class="s" style="margin:0 0 0 auto">${fmt(vis.length)} ${esc(MP.filtro === 'todos' ? 'casas' : ROTULO_NUM[MP.filtro])} · ${MP.ordem === 'numero' ? 'ordem do número' : 'saiu há menos tempo'}</span>${ic(MP.listaAberta ? 'chevron-up' : 'chevron-down')}</button>
+  const dd = `<div class="dd"><button type="button" class="ddh" data-mp="lista-abrir" aria-expanded="${MP.listaAberta}">${ic('users')}<b>Escolha um nome</b><span class="s" style="margin:0 0 0 auto">${fmt(vis.length)} ${esc(MP.filtro === 'todos' ? 'residências' : ROTULO_NUM[MP.filtro])} · ${MP.ordem === 'numero' ? 'ordem da numeração' : 'desfiliação mais recente'}</span>${ic(MP.listaAberta ? 'chevron-up' : 'chevron-down')}</button>
 ${MP.listaAberta ? `<div class="ddf">${ic('search')}<input id="mp-lista-q" type="search" placeholder="Filtrar por nome ou número" value="${esc(MP.listaQ)}" aria-label="Filtrar por nome ou número">${bairroSel}</div>
 <div class="dd-lista" id="mp-dd-lista">${linhas || '<div class="ddm">Nenhum nome com esses filtros.</div>'}</div>
 ${vis.length > limite ? `<button type="button" class="ddm mp-mais" data-mp="lista-mais">${fmt(Math.min(limite, vis.length))} de ${fmt(vis.length)} · mostrar mais</button>` : ''}` : ''}
-<div class="dd-rod"><span>${fmt(Math.min(limite, vis.length))} de ${fmt(vis.length)}</span><span class="row" style="gap:6px"><button type="button" class="btn b-out btn-mini" data-mp="excel" ${vis.length ? '' : 'disabled'}>${ic('file-spreadsheet')} Excel</button><button type="button" class="btn b-dark btn-mini" data-mp="mandar" data-rs="${esc(rsDaLista.join(','))}" ${vis.length ? '' : 'disabled'}>${ic('send')} Mandar os ${fmt(vis.length)} para…</button></span></div></div>`;
+<div class="dd-rod"><span>${fmt(Math.min(limite, vis.length))} de ${fmt(vis.length)}</span><span class="row" style="gap:6px"><button type="button" class="btn b-out btn-mini" data-mp="excel" ${vis.length ? '' : 'disabled'}>${ic('file-spreadsheet')} Excel</button><button type="button" class="btn b-dark btn-mini" data-mp="mandar" data-rs="${esc(rsDaLista.join(','))}" ${vis.length ? '' : 'disabled'}>${ic('send')} Atribuir ${fmt(vis.length)} ${vis.length === 1 ? 'residência' : 'residências'} a…</button></span></div></div>`;
   return `${crumb()}<div class="grid mp-cards" style="gap:10px">${rel}${tabs}${filtrosHtml}${dd}</div>`;
 }
 function linhaNome(p, i) {
   const c = cat(p);
   const b = p.ultima_batida && p.ultima_batida.resultado;
   const pill = b ? `<span class="tag t-n">${esc(resultadoTxt(p.ultima_batida.resultado))} · ${dataCurta(p.ultima_batida.em)}</span>`
-    : c === 'alvo' ? '<span class="tag t-o">não batida</span>' : c === 'nv' ? '<span class="tag t-n">não visitar</span>' : '<span class="tag t-g">filiado</span>';
+    : c === 'alvo' ? '<span class="tag t-o">não visitada</span>' : c === 'nv' ? '<span class="tag t-n">não elegível</span>' : '<span class="tag t-g">filiado</span>';
   const det = p.st === 'filiado' ? `filiado há ${esc(p.meses !== '' && p.meses != null ? textoHa(num(p.meses)) : textoHa(mesesDesde(p.fil)) || '?')}${MP.atraso && p.atraso ? ' · <span style="color:#6B4FA0;font-weight:700">em atraso</span>' : ''}`
-    : `saiu há ${esc(textoHa(mesesDesde(p.des)) || '?')}${p.mot ? ` · ${esc(p.mot)}` : ''}${c === 'nv' && p.fora ? ` · ${esc(p.fora)}` : ''}`;
+    : `desfiliado há ${esc(textoHa(mesesDesde(p.des)) || '?')}${p.mot ? ` · ${esc(p.mot)}` : ''}${c === 'nv' && p.fora ? ` · ${esc(p.fora)}` : ''}`;
   return `<button type="button" class="li ${p.m === MP.m ? 'hov' : ''}" data-mp="ficha" data-m="${esc(p.m)}">${avatar(p.n, i)}
 <span style="flex:1;min-width:0"><b class="li-nome">${esc(p.n || '')}</b><span class="s" style="display:block;margin-top:1px">${det}</span></span>
 <span style="text-align:right;margin-right:6px;flex:none"><b style="font-size:12.5px">nº ${esc(p.num || 's/n')}</b>${MP.listaDe && MP.listaDe.tipo === 'bairro' ? `<span class="s" style="display:block">${esc(corta(nomeCurto(p.rua), 18))}</span>` : ''}<span style="display:block;margin-top:2px">${pill}</span></span>${ic('chevron-right')}</button>`;
@@ -526,8 +526,8 @@ function painelFicha() {
   const fem = p.sexo === 'F';
   const tags = [
     p.st === 'filiado' ? `<span class="tag t-g">${fem ? 'filiada' : 'filiado'}</span>` : `<span class="tag t-x">${p.st === 'migrado' ? 'migrado' : fem ? 'ex-filiada' : 'ex-filiado'}</span>`,
-    c === 'alvo' ? `<span class="tag t-o">${ic('star', 'ic-cheio')} porta de ouro</span>` : '',
-    c === 'nv' ? '<span class="tag t-n">não visitar</span>' : '',
+    c === 'alvo' ? `<span class="tag t-o">${ic('star', 'ic-cheio')} ex-filiado elegível</span>` : '',
+    c === 'nv' ? '<span class="tag t-n">não elegível</span>' : '',
     p.st === 'filiado' && p.atraso ? '<span class="tag t-at">mensalidade em atraso</span>' : '',
   ].join('');
   const cpf = MP.cpfs.get(String(p.m));
@@ -536,11 +536,11 @@ function painelFicha() {
   const end = [p.rua && `${p.rua}, ${p.num || 's/n'}`, p.comp].filter(Boolean).join(', ');
   const anos = idade(p.nasc);
   const des = p.des ? `${dataBR(p.des)} · há ${textoHa(mesesDesde(p.des))}` : '';
-  const ok = c === 'alvo' ? `<div class="okbox">${ic('circle-check')}<span><b>Pode bater.</b> Ex-filiado sem negociação com a vendedora interna${p.ultima_batida ? '' : ' e ainda sem batida da equipe'}.</span></div>`
-    : c === 'nv' ? `<div class="okbox nao">${ic('ban')}<span><b>Não visitar.</b> ${esc(p.fora || 'Fora da lista de portas de ouro')}${p.interna ? '. A venda é da vendedora interna.' : ''}</span></div>`
-      : `<div class="okbox">${ic('home-check')}<span><b>Família filiada.</b> Serve de prova social na rua e para pedir indicação.${p.atraso ? ' Mensalidade em atraso: dá para abordar (sem falar de valor).' : ''}</span></div>`;
+  const ok = c === 'alvo' ? `<div class="okbox">${ic('circle-check')}<span><b>Elegível para visita.</b> Ex-filiado sem negociação com a equipe interna${p.ultima_batida ? '' : ' e ainda sem visita da equipe'}.</span></div>`
+    : c === 'nv' ? `<div class="okbox nao">${ic('ban')}<span><b>Não elegível.</b> ${esc(p.fora || 'Fora da lista de ex-filiados elegíveis')}${p.interna ? '. A negociação é da equipe interna.' : ''}</span></div>`
+      : `<div class="okbox">${ic('home-check')}<span><b>Residência filiada.</b> Serve de referência na rua e para solicitar indicações.${p.atraso ? ' Mensalidade em atraso: é possível abordar, sem mencionar valores.' : ''}</span></div>`;
   const bat = f.batidas.length ? f.batidas.map((b) => `<div class="hi"><span class="hd">${dataCurta(b.em)} ${horaCurta(b.em)}</span><span style="flex:1">${esc((RESULTADOS_PORTA[b.resultado] || [b.resultado])[0])}</span><span class="s" style="margin:0">${esc(b.vendedor_nome || b.vendedor || '')}</span></div>`).join('')
-    : '<div class="hi"><span>Ninguém da equipe bateu nesta porta ainda.</span></div>';
+    : '<div class="hi"><span>Nenhuma visita da equipe registrada nesta residência.</span></div>';
   const leads = f.leads.length ? `<div class="lbl" style="margin-top:12px">Leads ligados a esta matrícula</div>${f.leads.map((l) => `<div class="hi"><span style="flex:1">${esc((CTX.vendedores().find((v) => v.chave === l.vendedor) || {}).nome || l.vendedor || '')}</span><span class="tag t-n">${esc(l.status || '')}</span></div>`).join('')}` : '';
   return `${crumb()}${seletor}<div class="card mp-ficha">
 <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">${avatar(p.n, 0, ';width:46px;height:46px;border-radius:15px;font-size:16px;margin:0')}
@@ -550,10 +550,10 @@ ${campo('Endereço', esc(`${end}${p.cep ? ` · CEP ${cepBonito(p.cep)}` : ''}`),
 ${campo('CPF', cpfTxt ? `<span class="cpf">${esc(cpfTxt)}</span>` : `${esc(p.cpf_m || '')} <button type="button" class="vercpf" data-mp="ver-cpf" data-m="${esc(p.m)}">${ic('eye')} Ver CPF</button>`)}${campo('Telefone', esc(fmtTel(p.tel)))}${campo('E-mail', esc(p.email || ''))}
 ${campo('Nascimento', esc(p.nasc ? `${dataBR(p.nasc)}${anos != null ? ` · ${anos} anos` : ''}` : ''))}${campo('Sexo', esc({ F: 'Feminino', M: 'Masculino' }[p.sexo] || p.sexo || ''))}${campo('Dependentes', esc(p.dep === '' || p.dep == null ? '' : String(p.dep)))}
 ${campo('Filiação', esc(dataBR(p.fil)))}${campo('Desfiliação', esc(p.st === 'filiado' ? '—' : des))}${campo(fem ? 'Meses ativa' : 'Meses ativo', esc(p.meses === '' || p.meses == null ? '' : String(p.meses)))}
-${campo('Motivo da saída', esc(p.st === 'filiado' ? '—' : p.mot || ''))}${campo('Pagamento', esc(p.pag || ''))}${campo('Situação financeira (BI)', esc(p.fin || ''))}
+${campo('Motivo da desfiliação', esc(p.st === 'filiado' ? '—' : p.mot || ''))}${campo('Pagamento', esc(p.pag || ''))}${campo('Situação financeira (BI)', esc(p.fin || ''))}
 </div>${ok}
-<div class="lbl" style="margin-top:12px">Batidas da nossa equipe nesta porta</div><div class="hist">${bat}</div>${leads}
-<div class="row mp-botoes" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button type="button" class="btn b-out" data-mp="ver-no-mapa">${ic('map-pin')} Ver no mapa</button><button type="button" class="btn b-dark" style="flex:1" data-mp="mandar" data-rs="${esc(p.r)}" data-m="${esc(p.m)}">${ic('send')} Mandar a rua para…</button><button type="button" class="btn b-out" data-mp="copiar-end">${ic('copy')} Copiar endereço</button></div>
+<div class="lbl" style="margin-top:12px">Visitas da equipe nesta residência</div><div class="hist">${bat}</div>${leads}
+<div class="row mp-botoes" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button type="button" class="btn b-out" data-mp="ver-no-mapa">${ic('map-pin')} Ver no mapa</button><button type="button" class="btn b-dark" style="flex:1" data-mp="mandar" data-rs="${esc(p.r)}" data-m="${esc(p.m)}">${ic('send')} Atribuir a rua a…</button><button type="button" class="btn b-out" data-mp="copiar-end">${ic('copy')} Copiar endereço</button></div>
 </div>
 <div class="note" style="margin:8px 4px 0">O CPF completo só aparece com "Ver CPF", fica registrado quem viu e some ao sair. Não vai para o Excel nem para cópias.</div>`;
 }
@@ -587,7 +587,7 @@ export async function montarMapeamento() {
   if (!el) return;
   let Lf;
   try { [Lf] = await Promise.all([carregarLeaflet(), carregarRuas().then((i) => { MV.idx = i; })]); } catch (_) {
-    el.innerHTML = '<div class="vazio">Não deu para abrir o mapa agora (sem internet?). Tente de novo.</div>';
+    el.innerHTML = '<div class="vazio">Não foi possível abrir o mapa agora (verifique a conexão). Tente novamente.</div>';
     return;
   }
   Lf = window.L;
@@ -750,8 +750,8 @@ function tipBairro(b) {
   return `<div class="tt">${esc(b.bairro)}</div>
 <div class="tl"><span><i class="dot" style="background:${VERDE}"></i>Filiados</span><b>${fmt(b.filiados)}</b></div>
 <div class="tl"><span><i class="dot" style="background:${EX}"></i>Ex-filiados</span><b>${fmt(b.ex)}</b></div>
-<div class="tl sep"><span>Casas no mapa</span><b>${fmt(tot)}</b></div>
-<div class="tl"><span>${ic('star', 'ic-cheio ic-ouro')} Portas de ouro</span><b>${fmt(b.alvos)}</b></div>
+<div class="tl sep"><span>Residências mapeadas</span><b>${fmt(tot)}</b></div>
+<div class="tl"><span>${ic('star', 'ic-cheio ic-ouro')} Ex-filiados elegíveis</span><b>${fmt(b.alvos)}</b></div>
 ${MP.atraso ? `<div class="tl"><span><i class="dot" style="background:${ATRASO}"></i>Filiados em atraso</span><b>${fmt(b.atraso)}</b></div>` : ''}
 <div class="tnote">${fmt(b.filiados)} + ${fmt(b.ex)} = ${fmt(tot)} · toque para abrir o bairro</div>`;
 }
@@ -800,17 +800,17 @@ function desenharRuas() {
 }
 function tipRua(x) {
   const op = ondeParouDe(x, MP.listas.get(listaKey({ tipo: 'r', valor: x.r })));
-  const parou = [op.par && `no par ${fmt(op.par.ate)}`, op.imp && `no ímpar ${fmt(op.imp.ate)}`].filter(Boolean).join(' e ');
+  const parou = [op.par && `par: ${fmt(op.par.ate)}`, op.imp && `ímpar: ${fmt(op.imp.ate)}`].filter(Boolean).join(' · ');
   const qq = quemQuando({ ...x, ultima_batida_em: null });
-  const ult = x.ultima_batida_em ? `última ${dataCurta(x.ultima_batida_em)}` : '';
+  const ult = x.ultima_batida_em ? `última visita em ${dataCurta(x.ultima_batida_em)}` : '';
   return `<div class="tt">${esc(x.rua)}</div><div class="ts">${esc(x.bairro || '')}${x.cep ? ` · CEP ${esc(cepBonito(x.cep))}` : ''}</div>
 <div class="tl"><span><i class="dot" style="background:${VERDE}"></i>Filiados</span><b>${fmt(x.filiados)}</b></div>
 <div class="tl"><span><i class="dot" style="background:${EX}"></i>Ex-filiados</span><b>${fmt(x.ex)}</b></div>
-<div class="tl"><span>${ic('star', 'ic-cheio ic-ouro')} Portas de ouro</span><b>${fmt(x.alvos)}</b></div>
+<div class="tl"><span>${ic('star', 'ic-cheio ic-ouro')} Ex-filiados elegíveis</span><b>${fmt(x.alvos)}</b></div>
 ${MP.atraso && num(x.atraso ?? x.em_atraso) ? `<div class="tl"><span><i class="dot" style="background:${ATRASO}"></i>Filiados em atraso</span><b>${fmt(x.atraso)}</b></div>` : ''}
-<div class="tl sep"><span>${tagSit(x.situacao)}</span><b>${fmt(x.alvos_batidos)} de ${fmt(x.alvos)} batidas</b></div>
+<div class="tl sep"><span>${tagSit(x.situacao)}</span><b>${fmt(x.alvos_batidos)} de ${fmt(x.alvos)} visitados</b></div>
 <div class="bar" style="margin:6px 0 4px"><i style="width:${num(x.alvos) ? Math.round((100 * num(x.alvos_batidos)) / num(x.alvos)) : 0}%;background:${ESCURO}"></i></div>
-${parou || qq || ult ? `<div class="tnote">${[parou && `Parou ${parou}`, qq, ult].filter(Boolean).map(esc).join(' · ')}</div>` : '<div class="tnote">toque para ver as casas</div>'}`;
+${parou || qq || ult ? `<div class="tnote">${[parou && `Última numeração visitada (${parou})`, qq, ult].filter(Boolean).map(esc).join(' · ')}</div>` : '<div class="tnote">toque para ver as residências</div>'}`;
 }
 
 function casasNoMapa() {
@@ -843,8 +843,8 @@ function desenharCasas() {
       mk = Lf.circleMarker(p._ll, { renderer: MV.ren, radius: c === 'alvo' ? 5 : 4, color: atr ? ATRASO : c === 'alvo' && bat ? ESCURO : '#fff', weight: atr || (c === 'alvo' && bat) ? 2.5 : 1.3, fillColor: fill, fillOpacity: ok ? 1 : 0.2, opacity: ok ? 1 : 0.25 });
     }
     // 14.11 item 4: passar o dedo/mouse = só números; o nome só no toque (popup)
-    const sit = bat ? `${resultadoTxt(p.ultima_batida.resultado)} · ${dataCurta(p.ultima_batida.em)}` : c === 'alvo' ? 'ainda não batida' : '';
-    mk.bindTooltip(`<b>nº ${esc(p.num || 's/n')}</b> · ${c === 'alvo' ? 'porta de ouro' : c === 'filiado' ? `filiado${atr ? ' em atraso' : ''}` : 'não visitar'}${sit ? ` · ${esc(sit)}` : ''}`, { direction: 'top', className: 'mp-tip mp-tip-p', opacity: 1, offset: [0, -8] });
+    const sit = bat ? `${resultadoTxt(p.ultima_batida.resultado)} · ${dataCurta(p.ultima_batida.em)}` : c === 'alvo' ? 'ainda não visitada' : '';
+    mk.bindTooltip(`<b>nº ${esc(p.num || 's/n')}</b> · ${c === 'alvo' ? 'ex-filiado elegível' : c === 'filiado' ? `filiado${atr ? ' em atraso' : ''}` : 'não elegível'}${sit ? ` · ${esc(sit)}` : ''}`, { direction: 'top', className: 'mp-tip mp-tip-p', opacity: 1, offset: [0, -8] });
     mk.bindPopup(() => popCasa(p), { className: 'mp-pop', maxWidth: 280, minWidth: 230, autoPanPadding: [20, 20] });
     mk.on('popupopen', (e) => {
       const el = e.popup.getElement();
@@ -862,20 +862,20 @@ function desenharCasas() {
       const d = z >= 17 ? 45 : 70;
       const fim = [p._ll[0] + (n[0] * d) / ky, p._ll[1] + (n[1] * d) / kx];
       Lf.polyline([p._ll, fim], { renderer: MV.ren, color: ESCURO, weight: 2, dashArray: '3 3', interactive: false }).addTo(MV.camadas.parou);
-      Lf.marker(fim, { pane: 'mpMarcas', interactive: false, icon: Lf.divIcon({ className: 'mp-di', html: `<span class="mp-parou">parou no ${esc(fmt(numCasa(p)))} · ${par ? 'par' : 'ímpar'}</span>`, iconSize: [10, 10], iconAnchor: [5, 5] }) }).addTo(MV.camadas.parou);
+      Lf.marker(fim, { pane: 'mpMarcas', interactive: false, icon: Lf.divIcon({ className: 'mp-di', html: `<span class="mp-parou">última visitada: ${esc(fmt(numCasa(p)))} (${par ? 'par' : 'ímpar'})</span>`, iconSize: [10, 10], iconAnchor: [5, 5] }) }).addTo(MV.camadas.parou);
     }
   }
 }
 function popCasa(p) {
   const c = cat(p); const bat = p.ultima_batida && p.ultima_batida.resultado;
-  const tag = c === 'alvo' ? `<span class="tag t-o">${ic('star', 'ic-cheio')} porta de ouro</span>` : c === 'filiado' ? '<span class="tag t-g">filiado</span>' : '<span class="tag t-n">não visitar</span>';
+  const tag = c === 'alvo' ? `<span class="tag t-o">${ic('star', 'ic-cheio')} ex-filiado elegível</span>` : c === 'filiado' ? '<span class="tag t-g">filiado</span>' : '<span class="tag t-n">não elegível</span>';
   const linha2 = p.st === 'filiado' ? `${esc(p.m)} · filiado desde ${esc(dataCurta(p.fil))}/${esc(String(p.fil || '').slice(0, 4))}` : `${esc(p.m)} · ex-filiado desde ${esc(String(p.des || '').slice(5, 7))}/${esc(String(p.des || '').slice(0, 4))}`;
   const linha3 = p.st === 'filiado' ? `${p.meses ? `${fmt(p.meses)} meses filiado` : ''}${p.dep != null && p.dep !== '' ? ` · ${fmt(p.dep)} dependentes` : ''}${MP.atraso && p.atraso ? ' · mensalidade em atraso' : ''}`
     : `Motivo: ${esc(p.mot || '—')}${p.meses ? ` · ${fmt(p.meses)} meses ativo` : ''}${p.dep != null && p.dep !== '' ? ` · ${fmt(p.dep)} dependentes` : ''}`;
   return `<div class="mp-popc"><div class="row" style="justify-content:space-between"><div class="tt">nº ${esc(p.num || 's/n')}</div>${tag}</div>
 <div style="font-weight:700;font-size:13.5px;margin-top:4px">${esc(p.n || '')}</div><div class="ts">${linha2}</div><div class="ts">${linha3}</div>
-${c === 'nv' && p.fora ? `<div class="ts">Não visitar: ${esc(p.fora)}</div>` : ''}
-<div class="tl sep"><span>${bat ? esc(`${(RESULTADOS_PORTA[p.ultima_batida.resultado] || [''])[0]} · ${dataCurta(p.ultima_batida.em)}`) : c === 'alvo' ? 'Ainda não batida' : ''}</span><a href="#" data-pop-ficha style="color:#2E8B57;font-weight:700">Abrir ficha ›</a></div></div>`;
+${c === 'nv' && p.fora ? `<div class="ts">Não elegível: ${esc(p.fora)}</div>` : ''}
+<div class="tl sep"><span>${bat ? esc(`${(RESULTADOS_PORTA[p.ultima_batida.resultado] || [''])[0]} · ${dataCurta(p.ultima_batida.em)}`) : c === 'alvo' ? 'Ainda não visitada' : ''}</span><a href="#" data-pop-ficha style="color:#2E8B57;font-weight:700">Abrir ficha ›</a></div></div>`;
 }
 function desenharSelecao() {
   const Lf = window.L; if (!Lf || !MV.mapa || !MV.camadas.sel) return;
@@ -1009,13 +1009,13 @@ function mandarPara(rs, m = '') {
   const vs = CTX.vendedores().filter((v) => v.ativo !== false);
   if (!vs.length) { CTX.toast('Abra o painel Hoje uma vez para carregar a equipe.'); return; }
   const dia = proximoDiaUtil();
-  const listaRuas = ruas.slice(0, 6).map((x) => `${esc(x.rua)}${x.alvos != null ? ` · ${fmt(num(x.alvos) - num(x.alvos_batidos))} portas de ouro para bater` : ''}`).join('<br>') + (ruas.length > 6 ? `<br>e mais ${ruas.length - 6} ruas` : '');
-  const html = `<div class="sub" style="margin:4px 0 10px">A rua entra na aba <b>Ruas do dia</b> do vendedor, com o contador, o mapa e a lista das casas. Não ocupa a carteira: só vira lead quem conversar.</div>
-<div class="lbl">Para quem</div><div class="mp-vends">${vs.map((v, i) => `<label class="mv"><input type="radio" name="mp-v" value="${esc(v.chave)}">${avatar(String(v.nome).replace(/\s*\(.*\)\s*$/, ''), i, ';margin:0')}<span style="flex:1;min-width:0"><b>${esc(v.nome)}</b><span class="s" style="display:block">${v.carteira_ativa != null ? `${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)} na carteira` : esc(v.chave)}${jaBateu.has(v.chave) ? ' · já bateu aqui' : ''}</span></span></label>`).join('')}</div>
+  const listaRuas = ruas.slice(0, 6).map((x) => `${esc(x.rua)}${x.alvos != null ? ` · ${fmt(num(x.alvos) - num(x.alvos_batidos))} ex-filiados elegíveis pendentes de visita` : ''}`).join('<br>') + (ruas.length > 6 ? `<br>e mais ${ruas.length - 6} ruas` : '');
+  const html = `<div class="sub" style="margin:4px 0 10px">A rua entra na aba <b>Ruas do dia</b> do vendedor, com o contador, o mapa e a lista das residências. Não ocupa a carteira: só gera lead o atendimento realizado.</div>
+<div class="lbl">Para quem</div><div class="mp-vends">${vs.map((v, i) => `<label class="mv"><input type="radio" name="mp-v" value="${esc(v.chave)}">${avatar(String(v.nome).replace(/\s*\(.*\)\s*$/, ''), i, ';margin:0')}<span style="flex:1;min-width:0"><b>${esc(v.nome)}</b><span class="s" style="display:block">${v.carteira_ativa != null ? `${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)} na carteira` : esc(v.chave)}${jaBateu.has(v.chave) ? ' · já visitou esta residência' : ''}</span></span></label>`).join('')}</div>
 <label class="lbl" for="mp-dia" style="display:block;margin-top:12px">Dia</label><div class="campo claro"><input type="date" id="mp-dia" value="${dia}" min="${hoje()}"></div>
 <div class="lbl" style="margin-top:12px">${ruas.length === 1 ? 'Rua' : `${ruas.length} ruas`}</div><div class="note" style="margin:0">${listaRuas}</div>`;
   CTX.janela({
-    titulo: ruas.length === 1 ? 'Mandar a rua para…' : `Mandar ${ruas.length} ruas para…`, html, botao: 'Mandar',
+    titulo: ruas.length === 1 ? 'Atribuir a rua a…' : `Atribuir ${ruas.length} ruas a…`, html, botao: 'Atribuir',
     validar(raiz) {
       const v = raiz.querySelector('input[name="mp-v"]:checked');
       if (!v) return { erro: 'Escolha o vendedor.' };
@@ -1025,7 +1025,7 @@ function mandarPara(rs, m = '') {
       const dd = new Date(`${d}T12:00:00`);
       if (dd.getDay() === 0 || dd.getDay() === 6) return { erro: 'Sábado e domingo não têm expediente.' };
       const nome = (vs.find((x) => x.chave === v.value) || {}).nome || v.value;
-      return { dados: { vendedor: v.value, data: d, rs: rs.map(Number) }, resumo: `Mandar ${ruas.length === 1 ? `a ${esc(ruas[0].rua)}` : `${ruas.length} ruas`} para <b>${esc(nome)}</b> em ${d.slice(8, 10)}/${d.slice(5, 7)}? Entra nas Ruas do dia dele, sem ocupar a carteira.` };
+      return { dados: { vendedor: v.value, data: d, rs: rs.map(Number) }, resumo: `Atribuir ${ruas.length === 1 ? `a ${esc(ruas[0].rua)}` : `${ruas.length} ruas`} a <b>${esc(nome)}</b> em ${d.slice(8, 10)}/${d.slice(5, 7)}? Entra nas Ruas do dia do vendedor, sem ocupar a carteira.` };
     },
     executar: (dados) => CTX.api('lider_ruas_do_dia', comUnidade(dados)),
     sucesso: (r) => { const n = (r.ruas || r.ruas_do_dia || []).length; const nome = (vs.find((x) => x.chave === r.vendedor) || {}).nome || r.vendedor || ''; return `Ruas do dia de ${nome}: ${n} ${n === 1 ? 'rua' : 'ruas'}`; },
@@ -1047,7 +1047,7 @@ function excel() {
   const filtrosTxt = [FILTROS.find(([k]) => k === MP.filtro)[1], temFiltros() ? 'com os filtros de "Mais filtros"' : ''].filter(Boolean).join(' · ');
   CTX.janela({
     titulo: 'Baixar a lista em Excel', botao: 'Baixar',
-    html: `<div class="sub" style="margin-top:4px">${fmt(qtd)} nomes de <b>${esc(titulo)}</b> (${esc(filtrosTxt)}).</div><div class="note">Sai com matrícula, nome, situação, endereço, desfiliação e última batida. <b>Sem CPF, sem telefone, sem e-mail e sem nascimento.</b> Fica registrado quem baixou.${MP.listaQ || MP.listaBairro ? '<br>A busca por nome e o bairro escolhido na lista não entram no Excel.' : ''}</div>`,
+    html: `<div class="sub" style="margin-top:4px">${fmt(qtd)} nomes de <b>${esc(titulo)}</b> (${esc(filtrosTxt)}).</div><div class="note">Contém matrícula, nome, situação, endereço, desfiliação e última visita. <b>Sem CPF, sem telefone, sem e-mail e sem nascimento.</b> Fica registrado quem baixou.${MP.listaQ || MP.listaBairro ? '<br>A busca por nome e o bairro escolhido na lista não entram no Excel.' : ''}</div>`,
     validar: () => ({ dados: {}, resumo: `Baixar ${fmt(qtd)} nomes em Excel (sem CPF e sem telefone)? Fica registrado.` }),
     async executar() {
       const dados = { filtros: { tipo: MP.filtro, ...filtrosServidor() } };
@@ -1084,7 +1084,7 @@ const ACOES = {
     if (v === 'Cidade') return ACOES['ir-cidade']();
     if (v === 'Bairro') { const x = MP.r != null ? ruaR(MP.r) : null; return abrirBairro((x && x.bairro) || MP.bairro); }
     if (v === 'Rua' && MP.r != null) { if (MP.modo === 'ficha') MP.modo = 'rua'; enquadrarRua(MP.r); return atualizarMapeamento(); }
-    if (v === 'Casas' && MP.r != null) { enquadrarRua(MP.r, { perto: true }); return null; }
+    if (v === 'Residências' && MP.r != null) { enquadrarRua(MP.r, { perto: true }); return null; }
     return null;
   },
   'ir-cidade'() { Object.assign(MP, { modo: 'cidade', bairro: null, r: null, m: null, listaDe: null, busca: '' }); fecharSug(); enquadrarUnidade(); desenharTudo(); atualizarMapeamento(); },

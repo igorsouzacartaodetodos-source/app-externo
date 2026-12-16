@@ -166,7 +166,7 @@ function pintarAvisoSenha() {
   const mostrar = E.precisaSenha && E.sessao && !E.demo && rota.nome !== 'lider' && rota.nome !== 'entrar';
   if (!mostrar) { el && el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'aviso-senha'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  el.innerHTML = `${ic('key')}<span class="flex1">${navigator.onLine ? 'Sessão venceu: digite a senha para enviar a fila.' : 'Sessão venceu. Pode anotar: fica guardado e vai quando tiver sinal.'}</span>${navigator.onLine ? '<button type="button" data-acao="digitar-senha">Senha</button>' : ''}`;
+  el.innerHTML = `${ic('key')}<span class="flex1">${navigator.onLine ? 'Sessão expirada: digite a senha para enviar a fila.' : 'Sessão expirada. Você pode continuar registrando: fica guardado e é enviado quando houver sinal.'}</span>${navigator.onLine ? '<button type="button" data-acao="digitar-senha">Senha</button>' : ''}`;
 }
 
 function atualizarTagFila() {
@@ -269,7 +269,7 @@ function marcar(grupo, botao) {
 function folhaMais() {
   abrirFolha('folha-mais', `<h2>O que você quer fazer?</h2>
 <div class="sub">${ehLider() ? 'Na sua carteira de líder' : 'Escolha uma opção'}</div>
-<button type="button" class="opcao-grande" data-acao="m-anotar" style="margin-top:14px"><span class="og-ic og-verde">${ic('user-plus')}</span><span class="flex1"><b>Anotar lead</b><span>Cliente interessado para voltar depois</span></span>${ic('chevron-right')}</button>
+<button type="button" class="opcao-grande" data-acao="m-anotar" style="margin-top:14px"><span class="og-ic og-verde">${ic('user-plus')}</span><span class="flex1"><b>Adicionar lead</b><span>Cliente interessado para contato posterior</span></span>${ic('chevron-right')}</button>
 <button type="button" class="opcao-grande" data-acao="m-venda"><span class="og-ic og-lime">${ic('trophy')}</span><span class="flex1"><b>Registrar venda</b><span>Da sua carteira ou cliente novo</span></span>${ic('chevron-right')}</button>`, (f) => {
     f.addEventListener('click', (e) => {
       const b = e.target.closest('[data-acao]'); if (!b) return;
@@ -288,7 +288,7 @@ const RESULTADOS = {
   pensando: ['clock', 'Em negociação', 'Cliente vai decidir; o lead segue na carteira'],
   perdido: ['circle-x', 'Perdido', 'Selecionar o motivo oficial'],
   naoachei: ['map-pin-off', 'Endereço não localizado', 'Endereço inexistente ou o cliente não reside no local: o lead é encerrado'],
-  tentativa: ['phone', 'Sem contato', 'Ninguém atendeu: o lead segue na carteira'],
+  tentativa: ['phone', 'Sem contato', 'Sem atendimento: o lead segue na carteira'],
 };
 const ICONE_MEIO = { visita: 'home', whatsapp: 'brand-whatsapp', ligacao: 'phone' };
 
@@ -310,7 +310,7 @@ function folhaVisita(l, inicial = {}) {
     if (st.passo === 'meio') {
       h = `<h2 class="pergunta">Tipo de contato</h2>${Object.entries(MEIOS).map(([k, v]) => opcao('v-meio', k, ICONE_MEIO[k], v, '', st.meio === k)).join('')}`;
     } else if (st.passo === 'falou') {
-      h = `<h2 class="pergunta">Houve contato com o cliente?</h2>${opcao('v-falou', 'sim', 'user-check', 'Sim', 'Falou com o cliente', st.falou === true)}${opcao('v-falou', 'nao', 'user', 'Não', st.meio === 'visita' ? 'Ninguém atendeu no endereço' : 'Cliente não atendeu ou não respondeu', st.falou === false)}`;
+      h = `<h2 class="pergunta">Houve contato com o cliente?</h2>${opcao('v-falou', 'sim', 'user-check', 'Sim', 'Falou com o cliente', st.falou === true)}${opcao('v-falou', 'nao', 'user', 'Não', st.meio === 'visita' ? 'Sem atendimento no endereço' : 'Cliente não atendeu ou não respondeu', st.falou === false)}`;
     } else if (st.passo === 'resultado') {
       h = `<h2 class="pergunta">Resultado</h2>${resultados().map((k) => opcao('v-res', k, RESULTADOS[k][0], RESULTADOS[k][1], RESULTADOS[k][2], st.resultado === k)).join('')}`;
     } else if (st.passo === 'quando') {
@@ -381,7 +381,7 @@ ${st.resultado === 'naoachei' ? '<div class="banner banner-alerta">O lead sai da
       console.error(err);
       salvando = false; if (botao) botao.disabled = false;
       const c = raiz.querySelector('#visita-corpo');
-      c && c.insertAdjacentHTML('beforeend', '<div class="banner banner-ruim">Não deu para gravar no celular. Tente de novo; se continuar, feche e abra o app.</div>');
+      c && c.insertAdjacentHTML('beforeend', '<div class="banner banner-ruim">Não foi possível gravar no celular. Tente novamente; se continuar, feche e abra o app.</div>');
       return;
     }
     // 14.6: visita com contato → "Indica alguém?" (pode pular). A folha da indicação ocupa o lugar da folha da visita.
@@ -553,8 +553,8 @@ ${campo('e-dep', 'Dependentes', l.dependentes, 'type="number" inputmode="numeric
 // Sessão venceu (token_expirado): pede a senha de novo SEM apagar a fila.
 function abrirFolhaSenha() {
   const v = E.sessao?.vendedor || {};
-  abrirFolha('folha-senha', `<h2>Digite a senha de novo</h2>
-<div class="sub">Sua sessão venceu. Nada do que você anotou foi perdido${pendentes().length ? ` (${pendentes().length} na fila)` : ''}.</div>
+  abrirFolha('folha-senha', `<h2>Digite a senha novamente</h2>
+<div class="sub">Sua sessão expirou. Nenhum registro foi perdido${pendentes().length ? ` (${pendentes().length} na fila)` : ''}.</div>
 <form id="form-senha" novalidate><label class="lbl" for="s-senha" style="display:block">Senha de ${esc(v.chave || '')}</label>
 <div class="inp grande"><input id="s-senha" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" minlength="4"></div>
 <div id="f-erro" role="alert"></div>
@@ -745,7 +745,7 @@ function abrirCorrecao(seq) {
 const diaISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const CAMPOS_VENDA_OPCIONAIS = ['email', 'cpf', 'matricula', 'observacao', 'endereco', 'bairro', 'cep', 'numero', 'lat', 'lng', 'local_origem'];
 
-/** Formulário da venda: vazio (cliente novo) ou preenchido com o lead da carteira (nome, telefone, endereço, CPF já anotado). */
+/** Formulário da venda: vazio (cliente novo) ou preenchido com o lead da carteira (nome, telefone, endereço, CPF já registrado). */
 function formVenda(l) {
   const agora = new Date();
   const f = {
@@ -778,7 +778,7 @@ function prepararVenda() {
   raiz.querySelector('#v-cpf').addEventListener('input', () => {
     const c = soDigitos(f.cpf); const aj = raiz.querySelector('#v-cpf-ajuda');
     if (c.length === 11 && !cpfValido(c)) { aj.className = 'ajuda ruim'; aj.textContent = 'CPF com dígito errado.'; }
-    else { aj.className = 'ajuda'; aj.textContent = f.cpfMascaradoAtual ? `CPF já anotado (${f.cpfMascaradoAtual}): só preencha se for outro.` : 'Precisa do CPF ou da matrícula (um dos dois) para achar no CTN.'; }
+    else { aj.className = 'ajuda'; aj.textContent = f.cpfMascaradoAtual ? `CPF já registrado (${f.cpfMascaradoAtual}): só preencha se for outro.` : 'Precisa do CPF ou da matrícula (um dos dois) para achar no CTN.'; }
   });
   tel.addEventListener('input', () => { tel.value = mascararTelefone(tel.value); f.telefoneMascara = tel.value; ajudaTel.className = 'ajuda'; ajudaTel.textContent = ''; });
   tel.addEventListener('blur', () => {
@@ -890,7 +890,7 @@ function pintarRota() {
 }
 async function acaoRota(fn, texto) {
   const r = await fn();
-  if (r && r.ok === false && r.erro) toast(r.erro.mensagem || 'Não deu certo agora', 'alert-triangle');
+  if (r && r.ok === false && r.erro) toast(r.erro.mensagem || 'Não foi possível concluir agora', 'alert-triangle');
   else if (texto) toast(texto);
   await atualizarRota();
 }
@@ -930,7 +930,7 @@ async function carregarRuasDiaAgora({ forcar = false } = {}) {
   for (const r of faltam) {
     UIR.pedidas.add(r);
     const resp = await buscarPortasRua(r);
-    if (!resp || !resp.ok) { UIR.erro = mensagemErro(resp) || 'Não deu para buscar as casas agora. Toque em atualizar.'; UIR.pedidas.delete(r); }
+    if (!resp || !resp.ok) { UIR.erro = mensagemErro(resp) || 'Não foi possível buscar as residências agora. Toque em atualizar.'; UIR.pedidas.delete(r); }
   }
   UIR.etapa = '';
   if (rota.nome === 'ruas-dia') atualizarListaRuasDia();
@@ -955,7 +955,7 @@ async function buscarPortasAgora() {
   if (rota.nome === 'portas' || rota.nome === 'porta') desenhar(true);
   const g = await posicaoPortas();
   if (!g) {
-    UIP.etapa = ''; UIP.erro = 'Sem GPS agora. Ligue a localização do celular (local exato) e tente de novo.';
+    UIP.etapa = ''; UIP.erro = 'GPS indisponível. Ative a localização do celular (local exato) e tente novamente.';
     if (rota.nome === 'portas' || rota.nome === 'porta') desenhar(true);
     return;
   }
@@ -964,7 +964,7 @@ async function buscarPortasAgora() {
   if (rota.nome === 'portas') desenhar(true);
   const r = await buscarPortas(g);
   UIP.etapa = '';
-  if (!r || !r.ok) UIP.erro = mensagemErro(r) || 'Não deu para buscar as portas agora. Tente de novo.';
+  if (!r || !r.ok) UIP.erro = mensagemErro(r) || 'Não foi possível buscar as residências agora. Tente novamente.';
   else { UIP.abertas.clear(); UIP.abriuPrimeira = false; }
   if (rota.nome === 'portas' || rota.nome === 'porta') desenhar(true); else desenhar(false);
   if (DEMO && r && r.ok) abrirDemoPortas();
@@ -990,7 +990,7 @@ function folhaBater(alvo) {
       gravando = false;
       if (ev.erro) { toast(ev.erro, 'alert-triangle'); return; }
       fecharFolha();
-      toast(`Registrado · ${RESULTADOS_PORTA[res][0]}`, 'door');
+      toast(`Visita registrada · ${RESULTADOS_PORTA[res][0]}`, 'door');
       desenhar(false);
     });
   });
@@ -1001,7 +1001,7 @@ function folhaConversou(alvo) {
   const { p, fora } = alvo;
   const base = p || { m: '', n: '', tel: '', rua: fora.rua, num: fora.numero, bai: fora.bairro, cep: fora.cep, lat: fora.lat, lng: fora.lng, r: fora.r };
   const st = { temperatura: '', autorizou: false };
-  abrirFolha('folha-conversou', `<h2>Conversou</h2><div class="sub">Confira os dados: o lead entra na sua carteira${p ? ' com a matrícula do CTN' : ''}.</div>
+  abrirFolha('folha-conversou', `<h2>Atendimento realizado</h2><div class="sub">Confira os dados: o lead entra na sua carteira${p ? ' com a matrícula do CTN' : ''}.</div>
 <label class="lbl" for="pc-nome" style="display:block">Nome</label><div class="inp"><input id="pc-nome" autocapitalize="words" value="${esc(base.n || '')}" placeholder="Nome do cliente"></div>
 <label class="lbl" for="pc-tel" style="display:block">Telefone</label><div class="inp"><input id="pc-tel" type="tel" inputmode="numeric" value="${esc(mascararTelefone(base.tel || ''))}" placeholder="(11) 9____-____"></div>
 <div class="lbl">Temperatura</div>
@@ -1030,7 +1030,7 @@ function folhaConversou(alvo) {
       const ev = await registrarPorta({ ...dados, resultado: 'conversou', lead_id: leadId }, { gps });
       if (ev.erro) { gravando = false; f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(ev.erro)}</div>`; return; }
       const l = lead(leadId);
-      toast(ja ? 'Este telefone já estava na sua carteira' : 'Lead salvo · agora a visita');
+      toast(ja ? 'Este telefone já estava na sua carteira' : 'Lead salvo · registre a visita');
       if (l) folhaVisita(l, { passo: 'resultado', meio: 'visita', falou: true });
       else fecharFolha();
     });
@@ -1041,7 +1041,7 @@ function folhaConversou(alvo) {
 function folhaPortaFora() {
   const st = { ruaTexto: '', rua: null, livre: false, bairro: '', numero: '' };
   renovarGpsPortas();
-  abrirFolha('folha-porta-fora', `<h2>Bater porta fora da lista</h2><div class="sub">Casa que não está no CTN: escolha a rua e digite o número.</div>
+  abrirFolha('folha-porta-fora', `<h2>Registrar visita fora da lista</h2><div class="sub">Residência que não está no CTN: escolha a rua e digite o número.</div>
 ${htmlEndereco('pf', st)}
 <div id="f-erro" role="alert"></div>
 <button type="button" class="btn b-lime" style="margin-top:14px" data-acao="pf-ok">Continuar ${ic('chevron-right')}</button>`, (f) => {
@@ -1051,7 +1051,7 @@ ${htmlEndereco('pf', st)}
       const erro = (m, foco) => { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(m)}</div>`; const el = foco && f.querySelector(foco); el && el.focus(); };
       if (!st.rua || st.rua.i == null) return erro('Escolha a rua na lista (o contador da rua precisa da rua certa).', '#pf-rua');
       const numero = String(st.numero || '').trim();
-      if (!numero) return erro('Falta o número da casa.', '#pf-num');
+      if (!numero) return erro('Informe o número da residência.', '#pf-num');
       const r = ruaDoItem(st.rua.i);
       if (r == null) return erro('Escolha a rua na lista.', '#pf-rua');
       const pos = posicaoCasa(st.rua.i, numero);
@@ -1064,7 +1064,7 @@ ${htmlEndereco('pf', st)}
 let indicacaoDepois = null; // lead de quem indicou, para abrir a pergunta depois de trocar de tela
 function folhaIndicacao(l) {
   const st = { rel: '', ruaTexto: '', rua: null, livre: false, bairro: '', numero: '' };
-  abrirFolha('folha-indicacao', `<h2>Indica alguém?</h2><div class="sub">${esc(l.nome || 'O cliente')} conhece alguém que pode querer o Cartão? Pode pular.</div>
+  abrirFolha('folha-indicacao', `<h2>Indicação</h2><div class="sub">Registrar indicação: ${esc(l.nome || 'o cliente')} conhece alguém com interesse no Cartão de TODOS? Se não houver, toque em Pular.</div>
 <label class="lbl" for="in-nome" style="display:block">Nome</label><div class="inp"><input id="in-nome" autocapitalize="words" autocomplete="off" placeholder="Nome de quem foi indicado"></div>
 <label class="lbl" for="in-tel" style="display:block">Telefone</label><div class="inp"><input id="in-tel" type="tel" inputmode="numeric" placeholder="(11) 9____-____"></div>
 <div class="lbl">Relação</div>
@@ -1138,13 +1138,13 @@ const quemDoRascunho = (f) => f.nome || f.telefoneMascara || 'cliente sem nome';
 function avisoRascunho(tipo) {
   const alvo = tela.querySelector(tipo === 'anotar' ? '#form-lead' : '#form-venda');
   if (!alvo) return;
-  alvo.insertAdjacentHTML('afterbegin', `<div class="banner banner-ok" id="aviso-rascunho" style="display:flex;gap:8px;align-items:center">${ic('history')}<span class="flex1">Continuando ${tipo === 'anotar' ? 'a anotação' : 'a venda'} que ficou aberta.</span><button type="button" class="link-mini" data-acao="descartar-rascunho" data-tipo="${tipo}">Descartar</button></div>`);
+  alvo.insertAdjacentHTML('afterbegin', `<div class="banner banner-ok" id="aviso-rascunho" style="display:flex;gap:8px;align-items:center">${ic('history')}<span class="flex1">Continuando ${tipo === 'anotar' ? 'o cadastro do lead' : 'a venda'} que ficou em aberto.</span><button type="button" class="link-mini" data-acao="descartar-rascunho" data-tipo="${tipo}">Descartar</button></div>`);
 }
 function pintarRascunhos() {
   const el = document.getElementById('rascunhos');
   if (!el) return;
   const itens = [];
-  if (rascunhos.anotar) itens.push(['anotar', '#anotar', `Continuar a anotação de ${quemDoRascunho(rascunhos.anotar.form)}`]);
+  if (rascunhos.anotar) itens.push(['anotar', '#anotar', `Continuar o cadastro de ${quemDoRascunho(rascunhos.anotar.form)}`]);
   const rv = rascunhos.venda && rascunhos.venda.form;
   if (rv) itens.push(['venda', `#venda/${encodeURIComponent(rv.daCarteira ? rv.leadId : 'nova')}`, `Continuar a venda de ${quemDoRascunho(rv)}`]);
   el.innerHTML = itens.map(([tipo, destino, texto]) => `<div class="card rascunho" style="margin-top:10px;padding:10px 14px;display:flex;gap:10px;align-items:center">${ic('history')}<button type="button" class="flex1" style="text-align:left;font-weight:700" data-acao="continuar-rascunho" data-destino="${esc(destino)}">${esc(texto)}</button><button type="button" class="link-mini" data-acao="descartar-rascunho" data-tipo="${tipo}">Descartar</button></div>`).join('');
@@ -1206,7 +1206,7 @@ const acoes = {
     if (!u) { toast('Peça ao líder o seu link oficial', 'info-circle'); return; }
     if (DEMO) { toast('Demonstração: o link oficial não abre', 'info-circle'); return; }
     const r = await abrirLinkExterno(u);
-    if (!r.aberto) toast('Não deu para abrir o link agora. Tente de novo.', 'alert-triangle');
+    if (!r.aberto) toast('Não foi possível abrir o link agora. Tente novamente.', 'alert-triangle');
   },
   'portas-buscar'() { return buscarPortasAgora(); },
   'rd-abrir'(b) {
@@ -1233,7 +1233,7 @@ const acoes = {
     b.disabled = true;
     const r = await buscarCpf(b.dataset.m);
     b.disabled = false;
-    if (!r || !r.ok) { toast(mensagemErro(r) || 'Não deu para ver o CPF agora.', 'alert-triangle'); return; }
+    if (!r || !r.ok) { toast(mensagemErro(r) || 'Não foi possível consultar o CPF agora.', 'alert-triangle'); return; }
     desenhar(false);
   },
   'abrir-busca'() {
@@ -1293,7 +1293,7 @@ const acoes = {
       toast(`Ainda há ${E.fila.length} ${E.fila.length === 1 ? 'item' : 'itens'} para enviar ou corrigir. Envie antes de sair.`, 'alert-triangle');
       return;
     }
-    if (!confirm('Sair deste celular? Para entrar de novo precisa da senha e de sinal.')) return;
+    if (!confirm('Sair deste celular? Para entrar novamente, são necessárias a senha e a conexão com a internet.')) return;
     if (await sair()) { await pararRota(); rotaEstado = null; rascunhos.anotar = rascunhos.venda = null; irPara('#entrar'); }
   },
 };

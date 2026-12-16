@@ -10,11 +10,11 @@ import { isoLocal, soDigitos, normalizarTelefone, telefoneValido, uuid } from '.
 // ---------- valores oficiais ----------
 /** Resultado da batida (14.3): chave do evento → [texto da tela, ícone, explicação]. */
 export const RESULTADOS_PORTA = {
-  ninguem: ['Ninguém atendeu', 'door', 'Ninguém em casa ou não abriu'],
-  sem_interesse: ['Não tem interesse', 'ban', 'Atendeu e não quis'],
-  conversou: ['Conversou', 'message-circle', 'Vira lead e abre o registro da visita'],
-  ja_filiado: ['Já é filiado', 'id', 'A família já tem o Cartão'],
-  nao_existe: ['Número não existe', 'home-x', 'Terreno, comércio fechado ou número errado'],
+  ninguem: ['Sem atendimento', 'door', 'Morador ausente ou não atendeu'],
+  sem_interesse: ['Sem interesse', 'ban', 'O morador atendeu e não demonstrou interesse'],
+  conversou: ['Atendimento realizado', 'message-circle', 'Gera um lead e abre o registro da visita'],
+  ja_filiado: ['Já filiado', 'id', 'A residência já possui o Cartão de TODOS'],
+  nao_existe: ['Endereço inexistente', 'home-x', 'Terreno, comércio fechado ou numeração incorreta'],
 };
 export const ORDEM_RESULTADOS = ['ninguem', 'sem_interesse', 'conversou', 'ja_filiado', 'nao_existe'];
 const SITUACOES = { nao_iniciada: 'Não iniciada', em_andamento: 'Em andamento', concluida: 'Concluída', reabrir: 'Reabrir' };
@@ -101,8 +101,8 @@ export function categoria(p) {
 export function motivoNaoVisitar(p) {
   if (categoria(p) !== 'nao_visitar') return '';
   if (p.fora) return String(p.fora);
-  if (p.st === 'migrado') return 'Migrou para outra unidade';
-  return 'Fora da lista de alvos';
+  if (p.st === 'migrado') return 'Migrado para outra unidade';
+  return 'Não elegível para refiliação';
 }
 /** Já batida (pelo servidor, últimos dias, ou agora pelo próprio vendedor). */
 export const batida = (p) => !!(p && p.ultima_batida && p.ultima_batida.resultado);
@@ -122,25 +122,25 @@ export function resumoPortas(portas) {
 const num = (v) => Number(v) || 0;
 const pl = (n, um, muitos) => `${n} ${n === 1 ? um : muitos}`;
 
-/** "Rua X · 6 de 9 ex-filiados batidos · lado par até 240 · lado ímpar até 187 · 2 retornos" */
+/** "Rua X · 6 de 9 ex-filiados elegíveis visitados · Última numeração visitada (par: 240 · ímpar: 187) · 2 retornos" (vocabulário 14.12) */
 export function textoContadorRua(rua) {
   const pr = rua.progresso || {};
   const total = pr.alvos_total != null ? num(pr.alvos_total) : num(rua.alvos);
   const partes = [rua.rua || 'Rua sem nome'];
-  partes.push(total ? `${num(pr.alvos_batidos)} de ${total} ex-filiados batidos` : 'nenhum ex-filiado para bater');
-  if (pr.lado_par && pr.lado_par.ate) partes.push(`lado par até ${pr.lado_par.ate}`);
-  if (pr.lado_impar && pr.lado_impar.ate) partes.push(`lado ímpar até ${pr.lado_impar.ate}`);
+  partes.push(total ? `${num(pr.alvos_batidos)} de ${total} ex-filiados elegíveis visitados` : 'nenhum ex-filiado elegível');
+  const ult = [pr.lado_par && pr.lado_par.ate && `par: ${pr.lado_par.ate}`, pr.lado_impar && pr.lado_impar.ate && `ímpar: ${pr.lado_impar.ate}`].filter(Boolean);
+  if (ult.length) partes.push(`Última numeração visitada (${ult.join(' · ')})`);
   if (num(pr.retornos)) partes.push(pl(num(pr.retornos), 'retorno', 'retornos'));
   if (pr.situacao === 'concluida') partes.push('concluída');
-  if (pr.situacao === 'reabrir') partes.push('bater de novo');
+  if (pr.situacao === 'reabrir') partes.push('revisita recomendada');
   return partes.join(' · ');
 }
 
-/** Prova social (só número): "Nesta rua, 14 famílias já são filiadas". */
+/** Prova social (só número): "14 residências filiadas nesta rua" (vocabulário 14.12). */
 export function textoProvaSocial(rua) {
   const n = num(rua.filiados);
   if (!n) return '';
-  return n === 1 ? 'Nesta rua, 1 família já é filiada' : `Nesta rua, ${n} famílias já são filiadas`;
+  return n === 1 ? '1 residência filiada nesta rua' : `${n} residências filiadas nesta rua`;
 }
 
 /**
@@ -176,12 +176,12 @@ export function aplicarBatidaLocal(mem, { r, numero, m, resultado }, { agora = n
 // ---------- eventos ----------
 /** Monta os campos do evento `porta` (14.3). Devolve {campos} ou {erro}. */
 export function montarEventoPorta({ r, cep = '', numero = '', m = '', resultado, lead_id = '' }) {
-  if (!RESULTADOS_PORTA[resultado]) return { erro: 'Escolha o resultado da batida.' };
+  if (!RESULTADOS_PORTA[resultado]) return { erro: 'Escolha o resultado da visita.' };
   if (r === null || r === undefined || r === '' || !Number.isInteger(Number(r)) || Number(r) < 0) return { erro: 'Escolha a rua na lista.' };
   const nro = String(numero ?? '').trim();
-  if (!nro) return { erro: 'Falta o número da casa.' };
-  if (nro.length > 8) return { erro: 'Número da casa muito longo.' };
-  if (resultado === 'conversou' && !lead_id) return { erro: 'Conversou: o lead precisa ser criado antes.' };
+  if (!nro) return { erro: 'Informe o número da residência.' };
+  if (nro.length > 8) return { erro: 'Número da residência muito longo.' };
+  if (resultado === 'conversou' && !lead_id) return { erro: 'Atendimento realizado: o lead precisa ser criado antes.' };
   const c = soDigitos(cep);
   const campos = { r: Number(r), cep: c.length === 8 ? c : '', numero: nro, resultado };
   if (m) campos.m = String(m).trim();
@@ -244,7 +244,7 @@ async function pedir(acao, dados) {
 
 /** Consulta as portas perto (14.2) e guarda na memória. gps = {lat, lng, precisao_m}. */
 export async function buscarPortas(gps) {
-  if (!gps || gps.lat == null || gps.lng == null) return { ok: false, erro: { codigo: 'sem_gps', mensagem: 'Sem GPS agora. Ligue a localização do celular e tente de novo.' } };
+  if (!gps || gps.lat == null || gps.lng == null) return { ok: false, erro: { codigo: 'sem_gps', mensagem: 'Localização indisponível. Ative a localização do celular e tente novamente.' } };
   const dados = { lat: Number(gps.lat), lng: Number(gps.lng) };
   if (gps.precisao_m != null) dados.precisao_m = Math.round(Number(gps.precisao_m));
   const r = await pedir('portas_perto', dados);
