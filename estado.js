@@ -32,6 +32,8 @@ export const E = {
   ruasDoDia: null,       // v0.6 (14.11 item 6): {data:'AAAA-MM-DD', lista:[{r, rua, bairro, progresso}]} que o líder mandou para hoje
   confirmacoes: [],      // v0.7 (15.1): vendas confirmadas no CTN ainda não dispensadas pelo vendedor [{lead_id, nome, matricula, confirmada_em}]
   retornosHoje: [],      // v0.7 (15.7): retornos_hoje do sync [{lead_id, nome, voltar_em, voltar_tipo, endereco, lat, lng, confirmado_em}]
+  consultasDesde: '',    // v0.8 (16.6): servidor_em da última lista de consultas (vai no sync como consultas_desde)
+  consultas: [],         // v0.8 (16.4): pedidos de consulta do vendedor (sem CPF completo: cpf_m)
   confVistasAte: '',     // v0.7 (15.1): maior confirmada_em já mostrado (vai no sync como confirmacoes_vistas_ate)
   cfg: {},               // v0.7: configuração do app vinda do servidor (regularização, retorno). Ver configDaResposta.
   chamar: null,          // só nos testes: troca a chamada de rede
@@ -70,6 +72,14 @@ export const RESULTADOS_REG = {
   pagou_pix: 'Pagou na hora pelo PIX', pagou_site: 'Pagou no site oficial', chamou_adimplencia: 'Chamou a Adimplência no WhatsApp', // 15.8
   vai_regularizar: 'Vai regularizar depois', titular_ausente: 'Titular ausente', recusou: 'Recusou', ja_em_dia: 'Informou que já está em dia',
   regularizou_na_hora: 'Regularizou na hora', // 15.2 (antigo, ainda aceito pelo servidor; o app não oferece mais)
+};
+/** 16.4: especialidades padrão (com médico no Amei M'Boi em 09/11) e clínicas por unidade (CONFIG CONSULTAS_*). */
+export const ESPECIALIDADES_PADRAO = ['Clínica médica', 'Cardiologia', 'Dermatologia', 'Endocrinologia', 'Gastroenterologia', 'Geriatria', 'Ginecologia',
+  'Ginecologia e obstetrícia', 'Mastologia', 'Neurologia', 'Neurologia pediátrica', 'Ortopedia e traumatologia', 'Otorrinolaringologia', 'Pediatria',
+  'Reumatologia', 'Urologia', 'Angiologia', 'Cirurgia vascular', 'Psicologia', 'Nutrição', 'Fisioterapia', 'Fonoaudiologia', 'Exames de imagem'];
+export const CLINICAS_PADRAO = {
+  "M'Boi Mirim": [{ id: 'angela', nome: 'Angela', descricao: "AmorSaúde M'Boi Mirim, próxima à Base da Polícia do Angela" }, { id: 'piraporinha', nome: 'Piraporinha', descricao: 'AmorSaúde Piraporinha' }],
+  Parelheiros: [{ id: 'parelheiros', nome: 'Parelheiros', descricao: 'AmorSaúde Parelheiros' }],
 };
 /** 15.8: canal de pagamento (o QR que estava aberto). */
 export const CANAIS_REG = { site: 'Site oficial', whatsapp: 'WhatsApp da Adimplência', pix: 'PIX da unidade' };
@@ -126,6 +136,8 @@ export async function iniciar({ demo = false, dadosDemo = null, db = null, chama
   E.confirmacoes = (await E.db.get('confirmacoes')) || [];
   E.confVistasAte = (await E.db.get('confirmacoes_vistas_ate')) || '';
   E.retornosHoje = (await E.db.get('retornos_hoje')) || [];
+  E.consultas = (await E.db.get('consultas')) || [];
+  E.consultasDesde = (await E.db.get('consultas_desde')) || '';
   E.cfg = { ...CFG_PADRAO, ...((await E.db.get('config_app')) || {}) };
   E.fila = await E.db.filaTodos();
   mudou();
@@ -138,6 +150,7 @@ export const CFG_PADRAO = {
   // 15.8: padrões do contrato (a CONFIG do servidor manda os valores em uso)
   adimplencia_whatsapp: '551151044859', adimplencia_texto: 'Olá! Quero regularizar a mensalidade do Cartão de TODOS. Matrícula <matrícula>.',
   pix_nome: 'CARTAO DE TODOS', pix_cidade: 'SAO PAULO', pix_chaves: { "M'Boi Mirim": '24579399000175', Parelheiros: '47863648000155' },
+  consultas_ativa: true, consultas_especialidades: ESPECIALIDADES_PADRAO, consultas_clinicas: CLINICAS_PADRAO, // 16.4
 };
 const simNao = (v) => (typeof v === 'boolean' ? v : /^(sim|s|true|1)$/i.test(String(v == null ? '' : v).trim()));
 /**
@@ -176,6 +189,25 @@ export function configDaResposta(resp) {
   if (Object.keys(chaves).length) o.pix_chaves = chaves;
   if (typeof pix.nome === 'string' && pix.nome.trim()) o.pix_nome = pix.nome.trim().slice(0, 25);
   if (typeof pix.cidade === 'string' && pix.cidade.trim()) o.pix_cidade = pix.cidade.trim().slice(0, 15);
+  // 16.4: consultas {ativa, especialidades, clinicas}, aninhado em config_app.consultas ou na CONFIG (CONSULTAS_*)
+  const cs = ca.consultas && typeof ca.consultas === 'object' ? ca.consultas : {};
+  const cat = cs.ativa !== undefined ? cs.ativa : pega('CONSULTAS_ATIVA', 'consultas_ativa');
+  if (cat !== undefined && cat !== '') o.consultas_ativa = simNao(cat);
+  let esp = cs.especialidades !== undefined ? cs.especialidades : pega('CONSULTAS_ESPECIALIDADES', 'consultas_especialidades');
+  if (typeof esp === 'string') esp = esp.split(';');
+  if (Array.isArray(esp)) { const l = [...new Set(esp.map((x) => String(x == null ? '' : x).trim()).filter((x) => x && x.length <= 60 && !/^outra$/i.test(x)))].slice(0, 60); if (l.length) o.consultas_especialidades = l; }
+  let cli = cs.clinicas !== undefined ? cs.clinicas : pega('CONSULTAS_CLINICAS', 'consultas_clinicas');
+  if (typeof cli === 'string') { try { cli = JSON.parse(cli); } catch (_) { cli = null; } }
+  if (cli && typeof cli === 'object' && !Array.isArray(cli)) {
+    const c2 = {};
+    for (const [u, lista] of Object.entries(cli)) {
+      if (!Array.isArray(lista) || !String(u).trim()) continue;
+      const l = lista.filter((x) => x && typeof x === 'object' && /^[a-z0-9_-]{1,40}$/i.test(String(x.id || '')) && String(x.nome || '').trim())
+        .map((x) => ({ id: String(x.id), nome: String(x.nome).trim().slice(0, 40), descricao: String(x.descricao || '').trim().slice(0, 120) }));
+      if (l.length) c2[String(u).trim()] = l;
+    }
+    if (Object.keys(c2).length) o.consultas_clinicas = c2;
+  }
   const lm = Number(rt.lembrete_min ?? pega('RETORNO_LEMBRETE_MIN', 'retorno_lembrete_min'));
   if (Number.isFinite(lm) && lm > 0 && lm <= 600) o.retorno_lembrete_min = lm;
   const rk = Number(String(rt.raio_km ?? pega('RETORNO_RAIO_KM', 'retorno_raio_km') ?? '').replace(',', '.'));
@@ -191,6 +223,47 @@ async function guardarConfig(o) {
 }
 /** 15.2a: a "Visita de relacionamento" só aparece com REGULARIZACAO_ATIVA = sim (roteiro vazio = o texto padrão da 15.2a). */
 export const regularizacaoAtiva = () => !!E.cfg.regularizacao_ativa;
+/** 16.4: CONSULTAS_ATIVA (padrão sim). */
+export const consultasAtivas = () => E.cfg.consultas_ativa !== false;
+
+// ---------- v0.8: pedidos de consulta (16.3/16.4) ----------
+const DIAS_CONSULTAS = 60;
+/** 16.6: o servidor_em da última lista recebida vai no próximo sync como consultas_desde (só o que mudou depois). */
+async function marcarConsultasDesde(t) { if (!t) return; E.consultasDesde = String(t); if (E.db) await E.db.set('consultas_desde', E.consultasDesde); }
+/** Junta a lista do servidor (sync `consultas` = só as que mudaram; `consultas_minhas` = todas, tudo=true). Nunca guarda CPF completo. */
+export async function receberConsultas(lista, { tudo = false } = {}) {
+  if (!Array.isArray(lista)) return;
+  const mapa = new Map(tudo ? [] : (E.consultas || []).map((c) => [c.consulta_id, c]));
+  for (const c of lista) {
+    if (!c || !c.consulta_id) continue;
+    const x = { ...(mapa.get(c.consulta_id) || {}), ...c };
+    delete x.cpf; // 16.4: só cpf_m
+    mapa.set(c.consulta_id, x);
+  }
+  const limite = Date.now() - DIAS_CONSULTAS * 86400000;
+  E.consultas = [...mapa.values()].filter((c) => { const t = Date.parse(String(c.pedido_em || '').replace(' ', 'T')); return !t || t >= limite; })
+    .sort((a, b) => String(b.pedido_em || '').localeCompare(String(a.pedido_em || ''))).slice(0, 300);
+  if (E.db) await E.db.set('consultas', E.consultas);
+  mudou();
+}
+/** Pedidos do vendedor: os do servidor + os que ainda estão na fila deste celular (situação "pedido"), mais novo primeiro. */
+export function consultasDoVendedor() {
+  const doServidor = E.consultas || [];
+  const ids = new Set(doServidor.map((c) => c.consulta_id));
+  const daFila = E.fila.filter((ev) => ev.tipo === 'consulta_pedido' && !ids.has(ev.consulta_id)).map((ev) => ({
+    consulta_id: ev.consulta_id, pedido_em: ev.em, matricula: ev.matricula, paciente_tipo: ev.paciente_tipo, paciente_nome: ev.paciente_nome,
+    especialidade: ev.especialidade, especialidade_outra: ev.especialidade_outra, clinica: ev.clinica, turno: ev.turno, situacao: 'pedido', situacao_em: ev.em, cpf_m: cpfMascarado(ev.cpf),
+    _fila: true, _recusado: ev._status === 'recusado', _mensagem: ev._status === 'recusado' ? (ev._mensagem || textoRecusa(ev._motivo)) : '',
+  }));
+  return [...daFila, ...doServidor].sort((a, b) => String(b.pedido_em || '').localeCompare(String(a.pedido_em || '')));
+}
+/** 16.4 consultas_minhas: a lista inteira (últimos 60 dias). Precisa de sinal; sem sinal, fica a lista guardada. */
+export async function atualizarConsultas() {
+  if (E.demo || !E.sessao || !online()) return null;
+  const r = await chamarServidor('consultas_minhas', {});
+  if (r && r.ok && Array.isArray(r.consultas)) { await receberConsultas(r.consultas, { tudo: true }); await marcarConsultasDesde(r.servidor_em); }
+  return r;
+}
 
 // ---------- v0.7: venda confirmada no CTN (15.1) ----------
 let aoConfirmar = null;
@@ -297,6 +370,7 @@ export function textoEvento(ev) {
     case 'rua_concluida': return 'Rua concluída';
     case 'rua_reaberta': return 'Rua reaberta';
     case 'regularizacao': return `Regularização registrada · ${TEXTO_REG[ev.resultado] || ev.resultado}`;
+    case 'consulta_pedido': return 'Pedido de consulta enviado';
     case 'desfecho':
       if (ev.desfecho === 'fechou' || ev.desfecho === 'venda') return 'Venda lançada · aguardando CTN';
       if (ev.desfecho === 'perdido') return `Perdido · ${ev.motivo_perda === MOTIVO_OUTRO ? ev.motivo_texto : ev.motivo_perda}`;
@@ -592,7 +666,7 @@ export async function sair() {
   // I13: o Sair apaga também a sessão de líder guardada neste aparelho (líder que entrou para ajudar e esqueceu).
   await E.db.limparConta(['aparelho_id', 'ultima_chave']);
   recentes.clear();
-  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {}, ruasDoDia: null, confirmacoes: [], confVistasAte: '', retornosHoje: [], cfg: { ...CFG_PADRAO } });
+  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {}, ruasDoDia: null, confirmacoes: [], confVistasAte: '', retornosHoje: [], consultas: [], consultasDesde: '', cfg: { ...CFG_PADRAO } });
   try { window.dispatchEvent(new CustomEvent('cdt-sair')); } catch (_) { /* sem janela (teste) */ }
   mudou();
   return true;
@@ -628,7 +702,7 @@ export async function chamarServidor(acao, dados = {}, opcoes = {}) {
  * 14.6 Indicação na hora: lead novo com origem 'indicacao', indicado_por = lead de quem indicou, temperatura morno,
  * na carteira do mesmo vendedor. Endereço opcional (campos de endereço já prontos). Devolve {campos} ou {erro, foco}.
  */
-export function montarIndicacao({ nome = '', telefone = '', relacao = '', indicadoPor = '', canal = '', endereco = null } = {}) {
+export function montarIndicacao({ nome = '', telefone = '', relacao = '', indicadoPor = '', matriculaCtn = '', canal = '', endereco = null } = {}) {
   const tel = normalizarTelefone(telefone);
   if (!String(nome).trim()) return { erro: 'Falta o nome de quem foi indicado.', foco: '#in-nome' };
   if (!telefoneValido(tel)) return { erro: 'Telefone inválido: precisa de DDD + 9 + 8 números (celular; fixo não é aceito).', foco: '#in-tel' };
@@ -638,6 +712,7 @@ export function montarIndicacao({ nome = '', telefone = '', relacao = '', indica
     canal: canal || 'Externo (rua)', origem: 'indicacao',
   };
   if (indicadoPor) campos.indicado_por = indicadoPor;
+  if (matriculaCtn) campos.matricula_ctn = String(matriculaCtn); // 16.1: filiado que indicou (Pedir indicação na ficha)
   if (relacao) campos.relacao = relacao;
   if (endereco) for (const [k, v] of Object.entries(endereco)) if (v !== '' && v != null) campos[k] = v;
   return { campos };
@@ -664,6 +739,7 @@ export async function sincronizar(origem = '') {
       const pedido = { token: E.sessao.token, eventos: lote.map(limpar) };
       if (E.plataforma) pedido.plataforma = E.plataforma;
       if (E.confVistasAte) pedido.confirmacoes_vistas_ate = E.confVistasAte; // 15.1
+      if (E.consultasDesde) pedido.consultas_desde = E.consultasDesde; // 16.6
       const resp = await chamar('sync', pedido, { timeoutMs: 60000 });
       if (!resp.ok) {
         const cod = codigoErro(resp);
@@ -686,6 +762,7 @@ export async function sincronizar(origem = '') {
       await guardarConfig(configDaResposta(resp));
       if (Array.isArray(resp.confirmacoes_novas)) await receberConfirmacoes(resp.confirmacoes_novas);
       if (Array.isArray(resp.retornos_hoje)) { E.retornosHoje = resp.retornos_hoje; await E.db.set('retornos_hoje', resp.retornos_hoje); }
+      if (Array.isArray(resp.consultas)) { await receberConsultas(resp.consultas, { tudo: !pedido.consultas_desde }); await marcarConsultasDesde(resp.servidor_em); } // 16.6: sem marca = a lista inteira
       const lk = linkDaResposta(resp);
       if (lk !== undefined && E.sessao && lk !== (E.sessao.link_cadastro || '')) { E.sessao.link_cadastro = lk; await E.db.set('sessao', E.sessao); }
       if (resp.rota && E.sessao) {

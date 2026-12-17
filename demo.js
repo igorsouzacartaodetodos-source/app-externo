@@ -31,6 +31,27 @@ function proximaSexta(h) {
   return isoLocal(d);
 }
 
+/** Dia útil daqui a `n` dias úteis, AAAA-MM-DD. */
+function diaUtil(n) { const d = somarDiasUteis(new Date(), n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+/**
+ * v0.8 (16.3): 4 pedidos de consulta FICTÍCIOS em situações diferentes, de filiados da demonstração das portas
+ * (SP000000013 Jorge, titular e dependente; SP000000010 Sônia; SP000000016 Teresa). Sem CPF completo (só cpf_m), como o servidor manda.
+ */
+export function consultasDemo() {
+  const marc = diaUtil(3); const o1 = diaUtil(2); const o2 = diaUtil(4);
+  return [
+    { consulta_id: 'c_demo0000004a', pedido_em: em(0, 10, 40), matricula: 'SP000000013', paciente_tipo: 'titular', paciente_nome: 'Jorge Nascimento Moreira', cpf_m: '•••.•••.•••-51',
+      especialidade: 'Ortopedia e traumatologia', clinica: 'angela', turno: 'manha', situacao: 'pedido', situacao_em: em(0, 10, 40) },
+    { consulta_id: 'c_demo0000003b', pedido_em: em(1, 15, 5), matricula: 'SP000000016', paciente_tipo: 'titular', paciente_nome: 'Teresa Ferreira Rodrigues', cpf_m: '•••.•••.•••-27',
+      especialidade: 'Ginecologia', clinica: 'angela', turno: 'qualquer', situacao: 'enviado_clinica', situacao_em: em(1, 16, 20) },
+    { consulta_id: 'c_demo0000002c', pedido_em: em(2, 11, 15), matricula: 'SP000000010', paciente_tipo: 'titular', paciente_nome: 'Sônia Almeida Souza', cpf_m: '•••.•••.•••-08',
+      especialidade: 'Cardiologia', clinica: 'piraporinha', turno: 'tarde', situacao: 'opcoes', situacao_em: em(1, 9, 30), opcoes: [`${ddmm(o1)} às 14h00`, `${ddmm(o2)} às 15h30`] },
+    { consulta_id: 'c_demo0000001d', pedido_em: em(4, 9, 50), matricula: 'SP000000013', paciente_tipo: 'dependente', paciente_nome: 'Lívia Nascimento Moreira', cpf_m: '•••.•••.•••-34',
+      especialidade: 'Pediatria', clinica: 'angela', turno: 'manha', situacao: 'marcada', situacao_em: em(2, 14, 10), data_consulta: marc, hora_consulta: '09:30' },
+  ];
+}
+
 let n = 0;
 function L(nome, bairro, temperatura, diasParaVencer, extra = {}) {
   n++;
@@ -130,6 +151,7 @@ export function dadosDemo() {
           pix: { nome: 'CARTAO DE TODOS', cidade: 'SAO PAULO', chaves: { "M'Boi Mirim": '24579399000175', Parelheiros: '47863648000155' } }, comprovante: { parte_max: 45000, partes_max: 8 } },
         retorno: { lembrete_min: 60, raio_km: 2 },
       } }) }).filter(([k, v]) => JSON.stringify(CFG_PADRAO[k]) !== JSON.stringify(v))),
+      consultas: consultasDemo(), // v0.8 (16.3)
       // 15.7: retornos_hoje do sync (os retornos de visita de hoje da carteira, sem confirmação)
       retornos_hoje: carteira.filter((l) => l.voltar_tipo === 'visita' && l.voltar_em && l.voltar_em.slice(0, 10) === em(0, 0).slice(0, 10))
         .map((l) => ({ lead_id: l.lead_id, nome: l.nome, voltar_em: l.voltar_em, voltar_tipo: l.voltar_tipo, endereco: l.endereco, lat: l.lat, lng: l.lng, confirmado_em: '' })),

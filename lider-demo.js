@@ -54,6 +54,9 @@ const VENDAS_MES = [19, 15, 11, 2];
 // 14.7: das vendas confirmadas do mês, quantas são migração (já estão dentro de VENDAS_MES); 14.6: indicações.
 const MIGRACOES_MES = [2, 1, 1, 0];
 const INDICACOES_MES = [4, 2, 1, 0];
+// v0.8 (16.4): pedidos de consulta do mês e quantos viraram consulta marcada (marcadas ⊂ pedidas; nunca somadas às vendas)
+const CONSULTAS_PEDIDAS_MES = [5, 3, 2, 0];
+const CONSULTAS_MARCADAS_MES = [3, 1, 1, 0];
 const VENDAS_INDICACAO_MES = [1, 1, 0, 0];
 // v0.7 (15.2): visitas de relacionamento a filiados em atraso no mês (e, dentro delas, as regularizadas na hora)
 // 15.8: por resultado (as partes somam o total de cada um: 5, 3, 1, 0 = 9); BI e ZTALK separados
@@ -201,6 +204,7 @@ function camposMes(vendedores, data) {
       migracoes: MIGRACOES_MES[i], indicacoes: INDICACOES_MES[i], vendas_de_indicacao: VENDAS_INDICACAO_MES[i],
       regularizacoes: REGULARIZACOES_MES[i], regularizacoes_na_hora: REGULARIZACOES_NA_HORA_MES[i],
       regularizacoes_por_resultado: porResultado(REG_RES_MES[i]), pagamentos_confirmados: REG_BI_MES[i], ztalk_confirmados: REG_ZTALK_MES[i],
+      consultas_pedidas: CONSULTAS_PEDIDAS_MES[i], consultas_marcadas: CONSULTAS_MARCADAS_MES[i],
     });
     // produção diária: as vendas do vendedor espalhadas nos dias trabalhados (soma = vendas do mês)
     const diasV = producao.filter((p) => !diasFalta.has(p.data));
@@ -243,7 +247,7 @@ function painel(periodo = 'dia', data) {
   equipe.projecao_mes = mes.dias_uteis_passados ? Math.round((equipe.vendas_mes / mes.dias_uteis_passados) * mes.dias_uteis) : null;
   equipe.meta_mes = VEND.reduce((s, v) => s + num0(v.meta_mes), 0); // 14.7: soma das metas mensais
   if (m6) {
-    for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao', 'regularizacoes', 'regularizacoes_na_hora', 'pagamentos_confirmados', 'ztalk_confirmados']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
+    for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao', 'regularizacoes', 'regularizacoes_na_hora', 'pagamentos_confirmados', 'ztalk_confirmados', 'consultas_pedidas', 'consultas_marcadas']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
     equipe.regularizacoes_por_resultado = {};
     for (const v of vendedores) for (const [k, n] of Object.entries(v.regularizacoes_por_resultado || {})) equipe.regularizacoes_por_resultado[k] = (equipe.regularizacoes_por_resultado[k] || 0) + n;
     const du = mes.dias_uteis; const dp = mes.dias_uteis_passados;

@@ -527,5 +527,6 @@ function rotuloEvento(ev) {
   if (ev.tipo === 'porta' && !l) return `${t} · nº ${ev.numero || ''}${ev.m ? ` · ${ev.m}` : ''}`;
   if (ev.tipo === 'rua_concluida' || ev.tipo === 'rua_reaberta') return t;
   if (ev.tipo === 'regularizacao') return `Regularização de mensalidade · ${ev.matricula || ''}`; // 15.2 (v0.7.1)
+  if (ev.tipo === 'consulta_pedido') return `Pedido de consulta · ${ev.paciente_nome || ''}`; // 16.2 (v0.8)
   return `${t} · ${nome}`;
 }

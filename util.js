@@ -134,4 +134,7 @@ export function iniciais(nome) {
   return (a + b).toUpperCase();
 }
 
+/** Chave para comparar nomes (unidade, clínica): sem acento, sem maiúscula, só letras e números. */
+export const chaveNome = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+
 export const plural = (n, um, muitos) => `${n} ${n === 1 ? um : muitos}`;

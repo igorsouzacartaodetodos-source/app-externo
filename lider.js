@@ -582,6 +582,7 @@ ${det('Faltas no mês', fmt(v.faltas))}
 ${det('Migrações (incluídas nas vendas)', fmt(v.migracoes))}
 ${det('Vendas lançadas aguardando confirmação no CTN', fmt(v.lancadas_aguardando_ctn))}
 ${det('Indicações', v.indicacoes == null ? '—' : `${fmt(v.indicacoes)}${v.vendas_de_indicacao != null ? ` · ${pl(v.vendas_de_indicacao, 'convertida em venda', 'convertidas em venda')}` : ''}`)}
+${v.consultas_pedidas != null ? det('Consultas pedidas', `${fmt(v.consultas_pedidas)}${v.consultas_marcadas != null ? ` · ${pl(v.consultas_marcadas, 'marcada', 'marcadas')}` : ''}`) : ''}
 </dl>
 <div class="vb-acoes"><button type="button" class="btn b-out btn-mini" data-l="falta" data-id="${esc(v.chave)}" aria-label="Lançar falta de ${esc(v.nome)}">${ic('calendar-off')} Lançar falta</button></div></details>`;
   }).join('');
@@ -721,6 +722,11 @@ ${medidorHero(e)}
   const ind = miniK('t-menta', 'user-share', 'Indicações', e.indicacoes == null ? '—' : fmt(e.indicacoes),
     e.vendas_de_indicacao == null ? 'Conversão ainda não informada pelo servidor' : pl(e.vendas_de_indicacao, 'convertida em venda', 'convertidas em venda'),
     anelConversao(e.vendas_de_indicacao, e.indicacoes));
+  // v0.8 (16.1): relacionamento com o filiado. Marcadas são parte das pedidas (nunca somadas às pedidas nem às vendas).
+  const temCons = e.consultas_pedidas != null;
+  const consP = temCons ? miniK('t-azul', 'stethoscope', 'Consultas pedidas', fmt(e.consultas_pedidas), 'Pedidos de consulta para filiados e dependentes') : '';
+  const consM = temCons ? miniK('t-menta', 'calendar-check', 'Consultas marcadas', e.consultas_marcadas == null ? '—' : fmt(e.consultas_marcadas),
+    e.consultas_marcadas == null ? 'Ainda não informado pelo servidor' : `de ${pl(e.consultas_pedidas, 'pedida', 'pedidas')} · não somadas às vendas`, anelConversao(e.consultas_marcadas, e.consultas_pedidas)) : '';
   const med = miniK('t-limao', 'calendar-event', 'Média por dia trabalhado', dec(e.media_dia), `${pl(e.dias_trabalhados, 'dia trabalhado', 'dias trabalhados')} (soma da equipe)`);
   const fal = miniK('t-lilas', 'calendar-x', 'Faltas no mês', fmt(e.faltas), 'Lançamento no detalhe de cada vendedor');
   // v0.7 (15.2): visitas de relacionamento a filiados em atraso. Só aparece quando o servidor manda; não é venda.
@@ -729,7 +735,7 @@ ${medidorHero(e)}
   const reg = temReg ? miniK('t-azul', 'heart-handshake', 'Regularizações registradas', fmt(regT),
     `${pl(regNa, 'na hora', 'na hora')} + ${fmt(Math.max(0, regT - regNa))} com outro resultado = ${fmt(regT)} · não somadas às vendas`) : '';
   const regNovo = cartaoRegularizacoes(e, vs, st.regs);
-  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${lanc}${ind}${med}${fal}${regNovo ? '' : reg}</div></div>`;
+  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${ind}${consP}${consM}${lanc}${med}${fal}${regNovo ? '' : reg}</div></div>`;
   const ru = r.ruas;
   const ruas = ru ? `<div class="card mes-ruas"><div class="lbl">Ruas e visitas</div>${ru.indisponivel ? '<div class="sub">Dados das ruas indisponíveis no momento.</div>' : `${parRuas(ru)}${parVisitas(ru)}`}</div>` : '';
   // "As partes somam o total" (Igor 09/12): a conta inteira, recolhida
@@ -747,6 +753,7 @@ ${conta('Projeção', `média por dia trabalhado × dias úteis do mês, menos f
 ${conta('Média por dia trabalhado', `${fmt(e.vendas_mes)} ÷ ${fmt(e.dias_trabalhados)} = ${dec(e.media_dia)}`)}
 ${conta('Vendas lançadas aguardando confirmação no CTN', `${esc(soma(vs, 'lancadas_aguardando_ctn', e.lancadas_aguardando_ctn))} (separadas: nunca somadas às vendas)`)}
 ${conta('Faltas', esc(soma(vs, 'faltas', e.faltas)))}
+${temCons ? conta('Consultas', `pedidas: ${esc(soma(vs, 'consultas_pedidas', e.consultas_pedidas))}; marcadas: ${esc(soma(vs, 'consultas_marcadas', e.consultas_marcadas))} (as marcadas fazem parte das pedidas; nenhuma conta como venda)`) : ''}
 ${regNovo ? conta('Regularizações', `${esc(contaPorResultado(e))} · por vendedor: ${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; pagamentos confirmados no BI e chamadas confirmadas na ZTALK ficam separados e nunca são somados às vendas`) : ''}
 ${temReg && !regNovo ? conta('Regularizações registradas', `${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; na hora: ${esc(soma(vs, 'regularizacoes_na_hora', e.regularizacoes_na_hora))} (visitas de relacionamento a filiados em atraso; não contam como venda)`) : ''}
 ${ru && !ru.indisponivel ? conta('Ruas', `${fmt(ru.em_andamento)} em andamento + ${fmt(ru.concluidas_mes)} concluídas no mês = ${fmt(num(ru.em_andamento) + num(ru.concluidas_mes))}`) : ''}

@@ -2,8 +2,8 @@
 // Só HTML e o mapa (Leaflet). Os cliques são tratados no app.js (atributos data-acao). As portas vêm da memória (portas.js).
 import { ic } from './icones.js';
 import { esc, data, hora, mesmoDia, telefoneBonito, quandoHistorico, soDigitos } from './util.js';
-import { E, linkCadastro, ruasDoDia, regularizacaoAtiva, RESULTADOS_REG } from './estado.js';
-import { botaoRoteiro, temRoteiro } from './regularizacao.js';
+import { E, linkCadastro, ruasDoDia, regularizacaoAtiva, RESULTADOS_REG, consultasAtivas, consultasDoVendedor } from './estado.js';
+import { htmlCartaoConsultasFicha } from './consultas.js';
 import { SITUACAO, textoSituacao } from './comprovante.js';
 import { textoDistancia } from './ordem.js';
 import {
@@ -231,10 +231,12 @@ ${cat === 'nao_visitar' ? `<div class="banner banner-alerta" style="display:flex
 <div class="sub">${esc(linhaEnd)}</div>${linhaBai ? `<div class="sub">${esc(linhaBai)}</div>` : ''}
 <div style="margin-top:8px">${tagCat(p)}${p.st === 'filiado' && p.atraso ? '<span class="tag t-at">Mensalidade em atraso</span>' : ''}<span class="tag t-n">${esc(p.m)}</span></div>
 ${batidaTxt}
-${htmlRegularizacao(p)}
 ${podeBater ? `<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="bater" data-m="${id}">${ic('door-enter')} Registrar visita</button>
+${htmlRelacionamento(p)}
 ${tel ? `<div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(tel)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(tel)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div>` : '<div class="sub" style="margin-top:8px">Sem telefone no CTN.</div>'}
-${cadastro}` : ''}</div>
+${cadastro}` : ''}
+${htmlRegularizacao(p)}</div>
+${p.st === 'filiado' ? htmlCartaoConsultasFicha(p.m, consultasDoVendedor(), E.cfg) : ''}
 ${cat !== 'nao_visitar' ? htmlArgumentos() : ''}
 <div class="lbl">Dados do CTN</div>
 <div class="card dados-ctn">
@@ -262,15 +264,21 @@ ${p.st === 'filiado' && p.atraso ? dado('Mensalidade', `Em atraso${dataMes(p.atr
 <div class="sub" style="margin-top:10px;font-size:12.5px;line-height:1.4">Os mesmos dados do CTN. O CPF completo só aparece ao tocar em Ver CPF e some ao sair do app.</div>
 ${rodapeDemo()}</main>${tabbar(aba)}`;
 }
-/** v0.7.1 (15.2 + 15.2a): "Regularizar mensalidade" só para filiado em atraso e com a função ativa (REGULARIZACAO_ATIVA);
- * logo abaixo, discreto, "Ideia de roteiro" (opcional, só leitura). */
+/** v0.8 (16.1): com o filiado o foco é relacionamento. Marcar consulta (destaque) e Pedir indicação, lado a lado. */
+function htmlRelacionamento(p) {
+  if (p.st !== 'filiado') return '';
+  const id = esc(p.m);
+  const cons = consultasAtivas() ? `<button type="button" class="btn b-dark btn-p flex1" data-acao="consulta" data-m="${id}">${ic('stethoscope')} Marcar consulta</button>` : '';
+  return `<div class="row rel-botoes" style="margin-top:10px;gap:10px">${cons}<button type="button" class="btn b-out btn-p flex1" data-acao="indicar-filiado" data-m="${id}">${ic('user-share')} Pedir indicação</button></div>`;
+}
+/** v0.8 (16.1): a regularização (15.8) virou secundária: uma linha de texto discreta, só para filiado em atraso com a função ativa.
+ * A folha "Regularizar mensalidade" continua igual (com a Ideia de roteiro dentro dela). */
 function htmlRegularizacao(p) {
   if (!(p.st === 'filiado' && p.atraso && regularizacaoAtiva())) return '';
   const feito = REG.get(String(p.m));
   const comp = textoSituacao(SITUACAO.get(String(p.m)));
-  return `<div class="reg-bloco">${feito ? `<div class="reg-feito">${ic('circle-check')} Regularização registrada hoje: <b>${esc(RESULTADOS_REG[feito] || feito)}</b>${comp ? ` · <span class="reg-comp ${SITUACAO.get(String(p.m)) === 'fila' ? 'na-fila' : ''}">${esc(comp)}</span>` : ''}</div>` : ''}
-<button type="button" class="btn b-dark" style="margin-top:10px" data-acao="regularizar" data-m="${esc(p.m)}">${ic('qrcode')} Regularizar mensalidade</button>
-${temRoteiro(E.cfg) ? `<div class="reg-apoio reg-apoio-ficha">${botaoRoteiro(p.m)}</div>` : ''}</div>`;
+  return `<div class="reg-bloco reg-linha">${feito ? `<div class="reg-feito">${ic('circle-check')} Regularização registrada hoje: <b>${esc(RESULTADOS_REG[feito] || feito)}</b>${comp ? ` · <span class="reg-comp ${SITUACAO.get(String(p.m)) === 'fila' ? 'na-fila' : ''}">${esc(comp)}</span>` : ''}</div>` : ''}
+<button type="button" class="link-mini reg-link" data-acao="regularizar" data-m="${esc(p.m)}">${ic('qrcode')} Mensalidade em atraso · Regularizar</button></div>`;
 }
 /** 15.6 (só na demonstração, para o Igor avaliar): uma linha recolhida com a clínica e o botão Mostrar ao cliente. */
 function htmlArgumentos() {

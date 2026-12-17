@@ -8,12 +8,13 @@ import {
   checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, ehLider, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
   pedirArmazenamentoPersistente, definirPlataforma, quandoMudarRota, idFinal,
   linkCadastro, montarIndicacao, RELACOES, normTipoVenda, online, ruasDoDia, guardarRuasDoDia,
-  quandoConfirmar, dispensarConfirmacoes, RESULTADOS_REG, retornoCompleto,
+  quandoConfirmar, dispensarConfirmacoes, RESULTADOS_REG, retornoCompleto, consultasAtivas, consultasDoVendedor, atualizarConsultas, regularizacaoAtiva,
 } from './estado.js';
+import { novaConsulta, dadosPaciente, htmlFolhaConsulta, montarPedidoConsulta, clinicasDe, idadeDe, htmlListaConsultas, htmlAproveitarVisita } from './consultas.js';
 import { mensagemErro } from './api.js';
 import {
   memoriaPortas, temPortas, portaPorMatricula, ruaDaMemoria, buscarPortas, buscarCpf, registrarPorta, registrarRua, leadDaPorta, RESULTADOS_PORTA,
-  buscarPortasRua, ruaCarregada,
+  buscarPortasRua, ruaCarregada, cpfVisto,
 } from './portas.js';
 import {
   UIP, telaPortas, telaPorta, htmlListaPortas, montarMapaPortas, desenharPortasNoMapa, soltarMapaPortas, htmlFolhaBater,
@@ -275,11 +276,13 @@ function folhaMais() {
   abrirFolha('folha-mais', `<h2>O que você quer fazer?</h2>
 <div class="sub">${ehLider() ? 'Na sua carteira de líder' : 'Escolha uma opção'}</div>
 <button type="button" class="opcao-grande" data-acao="m-anotar" style="margin-top:14px"><span class="og-ic og-verde">${ic('user-plus')}</span><span class="flex1"><b>Adicionar lead</b><span>Cliente interessado para contato posterior</span></span>${ic('chevron-right')}</button>
-<button type="button" class="opcao-grande" data-acao="m-venda"><span class="og-ic og-lime">${ic('trophy')}</span><span class="flex1"><b>Registrar venda</b><span>Da sua carteira ou cliente novo</span></span>${ic('chevron-right')}</button>`, (f) => {
+<button type="button" class="opcao-grande" data-acao="m-venda"><span class="og-ic og-lime">${ic('trophy')}</span><span class="flex1"><b>Registrar venda</b><span>Da sua carteira ou cliente novo</span></span>${ic('chevron-right')}</button>
+${consultasAtivas() || consultasDoVendedor().length ? `<button type="button" class="opcao-grande" data-acao="m-consultas"><span class="og-ic og-azul">${ic('stethoscope')}</span><span class="flex1"><b>Consultas</b><span>Pedidos de consulta e a situação de cada um</span></span>${ic('chevron-right')}</button>` : ''}`, (f) => {
     f.addEventListener('click', (e) => {
       const b = e.target.closest('[data-acao]'); if (!b) return;
       if (b.dataset.acao === 'm-anotar') { fecharFolha(); irPara('#anotar'); }
       if (b.dataset.acao === 'm-venda') { fecharFolha(); irPara('#venda'); }
+      if (b.dataset.acao === 'm-consultas') folhaConsultas();
     });
   });
 }
@@ -1013,12 +1016,97 @@ function folhaBater(alvo) {
       const ev = await registrarPorta(dados, { gps: gpsPortas && gpsPortas.lat != null ? { lat: gpsPortas.lat, lng: gpsPortas.lng, precisao_m: gpsPortas.precisao_m ?? null } : null });
       gravando = false;
       if (ev.erro) { toast(ev.erro, 'alert-triangle'); return; }
-      fecharFolha();
       toast(`Visita registrada · ${RESULTADOS_PORTA[res][0]}`, 'door');
+      desenhar(false);
+      // 16.1: filiado com quem se falou → "Quer aproveitar a visita?" (consulta, indicação; regularizar só em atraso)
+      if (p && p.st === 'filiado' && FALOU.has(res)) folhaAproveitar(p); else fecharFolha();
+    });
+  });
+}
+/** 16.1: resultados da visita em que houve conversa com alguém da residência. */
+const FALOU = new Set(['sem_interesse', 'ja_filiado']);
+function folhaAproveitar(p) {
+  abrirFolha('folha-aproveitar', htmlAproveitarVisita(p, { regularizar: !!(p.atraso && regularizacaoAtiva()) }), (f) => {
+    if (!consultasAtivas()) { const b = f.querySelector('[data-acao="av-consulta"]'); b && b.remove(); }
+    f.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-acao]'); if (!b) return;
+      const a = b.dataset.acao;
+      if (a === 'av-nao') fecharFolha();
+      if (a === 'av-consulta') folhaConsulta(p);
+      if (a === 'av-indicacao') folhaIndicacao(indicanteDaPorta(p));
+      if (a === 'av-regularizar') folhaRegularizar(p);
+    });
+  });
+}
+
+// ---------- v0.8 (16.2): Marcar consulta ----------
+const unidadeDoVendedor = () => (E.sessao && E.sessao.vendedor && E.sessao.vendedor.unidade) || '';
+function folhaConsulta(p) {
+  const unidadeVendedor = unidadeDoVendedor();
+  const { lista } = clinicasDe(E.cfg, p.u, unidadeVendedor);
+  const st = novaConsulta(p, { cpfCompleto: cpfVisto(p.m), clinicas: lista });
+  const consulta_id = { v: '' }; // o mesmo id se o vendedor tocar duas vezes
+  const pintar = (f, topo = false) => { f.querySelector('#cs-corpo').innerHTML = htmlFolhaConsulta(p, E.cfg, st, { unidadeVendedor, cpfCtn: p.cpf_m || '' }); if (topo) f.scrollTop = 0; };
+  abrirFolha('folha-consulta', '<div id="cs-corpo"></div>', (f) => {
+    pintar(f);
+    let gravando = false;
+    f.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'cs-nome') st.nome = t.value;
+      if (t.id === 'cs-tel') { t.value = mascararTelefone(t.value); st.telefone = t.value; }
+      if (t.id === 'cs-email') st.email = t.value;
+      if (t.id === 'cs-cpf') { t.value = mascararCpfDigitando(t.value); st.cpf = t.value; }
+      if (t.id === 'cs-esp-outra') st.especialidade_outra = t.value;
+      if (t.id === 'cs-obs') st.observacao = t.value;
+      if (t.id === 'cs-nasc') { st.nascimento = t.value; const a = idadeDe(t.value); const el = f.querySelector('#cs-idade'); if (el) el.textContent = a != null && a >= 0 && a <= 120 ? `· ${a} ${a === 1 ? 'ano' : 'anos'}` : ''; }
+    });
+    f.addEventListener('change', (e) => { if (e.target.id === 'cs-esp') { st.especialidade = e.target.value; pintar(f); const o = f.querySelector('#cs-esp-outra'); o && o.focus(); } });
+    f.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-acao]'); if (!b || b.disabled) return;
+      const a = b.dataset.acao;
+      if (a === 'cs-pac') { if (st.paciente_tipo !== b.dataset.v) { st.paciente_tipo = b.dataset.v; Object.assign(st, dadosPaciente(st.paciente_tipo, p, cpfVisto(p.m))); pintar(f); } return; }
+      if (a === 'cs-semail') { st.sem_email = !st.sem_email; if (st.sem_email) st.email = ''; pintar(f); return; }
+      if (a === 'cs-cli') { st.clinica = b.dataset.v; f.querySelectorAll('[data-acao="cs-cli"]').forEach((x) => x.setAttribute('aria-checked', String(x === b))); return; }
+      if (a === 'cs-turno') { st.turno = b.dataset.v; marcar(b.parentElement, b); return; }
+      if (a === 'cs-aut') { st.autorizou = !st.autorizou; b.setAttribute('aria-checked', String(st.autorizou)); return; }
+      if (a === 'cs-vercpf') {
+        b.disabled = true;
+        const r = await buscarCpf(p.m);
+        b.disabled = false;
+        if (!r || !r.ok) { toast(mensagemErro(r) || 'Não foi possível consultar o CPF agora. Digite o CPF.', 'alert-triangle'); return; }
+        st.cpf = mascararCpfDigitando(cpfVisto(p.m)); pintar(f); return;
+      }
+      if (a !== 'cs-enviar' || gravando) return;
+      const r = montarPedidoConsulta(st, { p, cfg: E.cfg, unidadeVendedor, consulta_id: consulta_id.v });
+      if (r.erro) {
+        f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(r.erro)}</div>`;
+        const el = r.foco && f.querySelector(r.foco); if (el) el.focus(); else f.querySelector('#f-erro').scrollIntoView({ block: 'center' });
+        return;
+      }
+      consulta_id.v = r.campos.consulta_id;
+      gravando = true;
+      await registrar('consulta_pedido', r.campos); // sem sinal: fica na fila e vai no próximo sync
+      fecharFolha();
+      toast('Pedido de consulta enviado. Você recebe os horários aqui no app.', 'stethoscope');
       desenhar(false);
     });
   });
 }
+/** 16.3: aba Consultas (em Mais): a lista guardada na hora; com sinal, atualiza pelo consultas_minhas. */
+function folhaConsultas() {
+  const ui = { carregando: !DEMO && online(), erro: '' };
+  const pintar = (f) => { f.querySelector('#cs-corpo').innerHTML = htmlListaConsultas(consultasDoVendedor(), E.cfg, ui); };
+  abrirFolha('folha-consultas', '<div id="cs-corpo"></div>', (f) => {
+    pintar(f);
+    f.addEventListener('click', (e) => { if (e.target.closest('[data-acao="cs-fechar"]')) fecharFolha(); });
+    if (ui.carregando) atualizarConsultas().then((r) => {
+      ui.carregando = false; if (r && !r.ok) ui.erro = 'Não foi possível atualizar agora. Mostrando a última lista guardada.';
+      if (document.body.contains(f)) pintar(f);
+    });
+  });
+}
+/** 16.1: o filiado que indica (origem indicacao, matricula_ctn = quem indicou). */
+const indicanteDaPorta = (p) => ({ nome: p.n || 'o filiado', matricula: String(p.m || ''), canal: E.canal || 'Externo (rua)' });
 
 // ---------- v0.7.1 (contrato 15.2 + 15.2a): Regularizar mensalidade + Ideia de roteiro (opcional) ----------
 const nomeVendedorRoteiro = () => (DEMO ? 'Rafael' : ((E.sessao && E.sessao.vendedor && E.sessao.vendedor.nome) || ''));
@@ -1236,7 +1324,7 @@ function folhaIndicacao(l) {
         if (end.erro) return erro(end.erro, end.foco);
         endereco = end.campos;
       }
-      const m = montarIndicacao({ nome: f.querySelector('#in-nome').value, telefone: tel.value, relacao: st.rel, indicadoPor: l.lead_id, canal, endereco });
+      const m = montarIndicacao({ nome: f.querySelector('#in-nome').value, telefone: tel.value, relacao: st.rel, indicadoPor: l.lead_id || '', matriculaCtn: l.matricula || '', canal, endereco });
       if (m.erro) return erro(m.erro, m.foco);
       if (carteira().some((x) => x.telefone === m.campos.telefone && (x.status === 'ativo' || x.status === 'conflito'))) return erro('Este telefone já está na sua carteira.', '#in-tel');
       gravando = true;
@@ -1377,6 +1465,9 @@ const acoes = {
   // v0.7
   'conf-ok'() { return dispensarConfirmacoes(); },
   regularizar(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaRegularizar(p); },
+  consulta(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaConsulta(p); },
+  'indicar-filiado'(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaIndicacao(indicanteDaPorta(p)); },
+  consultas() { folhaConsultas(); },
   'rel-roteiro'(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaIdeiaRoteiro(p); },
   'mostrar-cliente'() { abrirTelaCliente(); },
   'fechar-cliente'() { fecharTelaCliente(); },
@@ -1661,6 +1752,23 @@ function abrirDemoPortas() {
       folhaRegularizar(p, ini);
     }
   }
+  // v0.8: ?abrir=consulta|aproveitar[&m=<matrícula>][&dep=1][&ok=1] · ?abrir=consultas
+  if (['consulta', 'aproveitar'].includes(q.get('abrir'))) {
+    const p = portaPorMatricula(q.get('m') || '') || memoriaPortas().portas.find((x) => x.st === 'filiado' && x.atraso);
+    if (p && q.get('abrir') === 'aproveitar') folhaAproveitar(p);
+    else if (p) {
+      folhaConsulta(p);
+      const f = document.getElementById('folha-consulta');
+      if (f && q.get('ok') === '1') { // demonstração: o pedido preenchido, pronto para enviar
+        f.querySelector('[data-acao="cs-vercpf"]')?.click();
+        setTimeout(() => {
+          const sel = f.querySelector('#cs-esp'); if (sel) { sel.value = 'Cardiologia'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+          f.querySelector('[data-acao="cs-cli"]')?.click(); f.querySelector('[data-acao="cs-turno"][data-v="manha"]')?.click(); f.querySelector('[data-acao="cs-aut"]')?.click();
+        }, 300);
+      }
+    }
+  }
+  if (q.get('abrir') === 'consultas') folhaConsultas();
   const r = q.get('rua');
   if (r != null && ruaDaMemoria(r)) { UIP.abertas.clear(); UIP.abertas.add(Number(r)); atualizarListaPortas(); }
 }

@@ -351,3 +351,40 @@ details.rel-nec>:not(summary){margin-left:12px;margin-right:12px}
 .reg-foto-prev span{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:#1E6B44;font-weight:600}
 .reg-foto label.btn{cursor:pointer}
 .reg-comp{font-weight:700;color:#1E6B44}.reg-comp.na-fila{color:#7A5410}
+/* v0.8 (16.1–16.3): relacionamento com o filiado — consulta e indicação em primeiro lugar; regularização em texto discreto */
+.og-azul{background:#E3ECF5;color:#2F5573}
+.rel-botoes .btn{gap:6px}
+.reg-linha{text-align:center;margin-top:10px}
+.reg-link{background:none!important;color:var(--cinza)!important;font-weight:600!important;text-decoration:underline;text-underline-offset:3px}
+.reg-link .ic{color:var(--cinza)}
+.cs-ic{background:#E6F1E2;color:#2C6142}
+.cs-dica{margin:6px 0 0}
+.cs-email .chip{margin:0;min-height:48px}
+.cs-email .chip[aria-pressed="true"]{background:var(--verde);color:#fff}
+.cs-email input:disabled{opacity:.6}
+.cs-vercpf{margin-top:6px}
+.cs-idade{flex:none;font-weight:700;color:var(--verde);font-size:15px;min-width:64px}
+.inp select{width:100%;border:0;background:none;font-size:16px;min-height:48px;outline:0;appearance:none;-webkit-appearance:none}
+.cs-clinicas{display:flex;flex-direction:column;gap:8px}
+.cs-cli{display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;padding:12px 14px;border-radius:16px;background:#fff;box-shadow:0 1px 6px rgba(15,61,46,.06);min-height:56px}
+.cs-cli b{display:block;font-size:15px}
+.cs-cli span span{display:block;font-size:12.5px;color:var(--cinza);margin-top:2px;line-height:1.3}
+.cs-radio{width:20px;height:20px;border-radius:50%;border:2px solid #B9C6BE;flex:none;margin-top:2px}
+.cs-cli[aria-checked="true"]{box-shadow:0 0 0 2px var(--verde)}
+.cs-cli[aria-checked="true"] .cs-radio{border:6px solid var(--verde)}
+.cs-rodape{display:flex;gap:6px;align-items:flex-start;font-size:12.5px;margin-top:8px;line-height:1.35}
+.cs-aut{background:#fff;border-radius:16px;padding:10px 14px;margin-top:14px;box-shadow:0 1px 6px rgba(15,61,46,.06)}
+.cs-aviso{display:flex;gap:6px;align-items:center;font-size:12.5px;color:#7A5A1E;background:#FBF3E2;border-radius:10px;padding:7px 10px;margin-top:8px}
+.cs-lista{list-style:none;display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.cs-ficha .cs-lista{margin:0;padding:12px}
+.cs-item{background:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 1px 6px rgba(15,61,46,.06)}
+.cs-ficha .cs-item{box-shadow:none;padding:0 0 10px;border-bottom:1px solid #EEF1EB;border-radius:0}
+.cs-ficha .cs-item:last-child{border:0;padding-bottom:0}
+.cs-nome{font-size:15px}
+.cs-sit{flex:none;padding:4px 10px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap}
+.cs-t-areia{background:#F6EEDC;color:#7A5A1E}.cs-t-azul{background:#E3ECF5;color:#2F5573}.cs-t-verde{background:#E4F3E8;color:#1D6B3C}
+.cs-t-lilas{background:#EEE8F6;color:#5B4880}.cs-t-cinza{background:#EEF1EB;color:#52645A}.cs-t-rosa{background:#FBE6E2;color:#8E3526}
+.cs-marcada{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13.5px;color:#1D6B3C;background:#F0F8F2;border-radius:10px;padding:7px 10px}
+.cs-ops{margin:8px 0 0 18px;font-size:13.5px;color:#2F5573}
+.cs-quando{font-size:12px;color:var(--cinza);margin-top:8px;display:flex;gap:5px;align-items:center}
+.av-reg{display:flex;margin:10px auto 0;background:none!important;color:var(--cinza)!important;font-weight:600!important;text-decoration:underline;text-underline-offset:3px}
