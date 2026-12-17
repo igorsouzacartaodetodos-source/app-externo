@@ -526,6 +526,6 @@ function rotuloEvento(ev) {
   const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção', venda: 'Venda', porta: 'Visita registrada', rua_concluida: 'Rua concluída', rua_reaberta: 'Rua reaberta' }[ev.tipo] || ev.tipo;
   if (ev.tipo === 'porta' && !l) return `${t} · nº ${ev.numero || ''}${ev.m ? ` · ${ev.m}` : ''}`;
   if (ev.tipo === 'rua_concluida' || ev.tipo === 'rua_reaberta') return t;
-  if (ev.tipo === 'regularizacao') return `Visita de relacionamento · ${ev.matricula || ''}`; // 15.2a
+  if (ev.tipo === 'regularizacao') return `Regularização de mensalidade · ${ev.matricula || ''}`; // 15.2 (v0.7.1)
   return `${t} · ${nome}`;
 }

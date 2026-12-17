@@ -3,6 +3,7 @@
 import { ic } from './icones.js';
 import { esc, data, hora, mesmoDia, telefoneBonito, quandoHistorico, soDigitos } from './util.js';
 import { E, linkCadastro, ruasDoDia, regularizacaoAtiva, RESULTADOS_REG } from './estado.js';
+import { botaoRoteiro } from './regularizacao.js';
 import { textoDistancia } from './ordem.js';
 import {
   memoriaPortas, temPortas, portaPorMatricula, ruaDaMemoria, categoria, motivoNaoVisitar, batida, resumoPortas,
@@ -260,12 +261,14 @@ ${p.st === 'filiado' && p.atraso ? dado('Mensalidade', `Em atraso${dataMes(p.atr
 <div class="sub" style="margin-top:10px;font-size:12.5px;line-height:1.4">Os mesmos dados do CTN. O CPF completo só aparece ao tocar em Ver CPF e some ao sair do app.</div>
 ${rodapeDemo()}</main>${tabbar(aba)}`;
 }
-/** 15.2a: "Visita de relacionamento" só para filiado em atraso e com a função ativa (REGULARIZACAO_ATIVA). */
+/** v0.7.1 (15.2 + 15.2a): "Regularizar mensalidade" só para filiado em atraso e com a função ativa (REGULARIZACAO_ATIVA);
+ * logo abaixo, discreto, "Ideia de roteiro" (opcional, só leitura). */
 function htmlRegularizacao(p) {
   if (!(p.st === 'filiado' && p.atraso && regularizacaoAtiva())) return '';
   const feito = REG.get(String(p.m));
-  return `<div class="reg-bloco">${feito ? `<div class="reg-feito">${ic('circle-check')} Visita de relacionamento registrada hoje: <b>${esc(RESULTADOS_REG[feito] || feito)}</b></div>` : ''}
-<button type="button" class="btn b-out" style="margin-top:10px" data-acao="regularizar" data-m="${esc(p.m)}">${ic('heart-handshake')} ${feito ? 'Registrar novamente' : 'Visita de relacionamento'}</button></div>`;
+  return `<div class="reg-bloco">${feito ? `<div class="reg-feito">${ic('circle-check')} Regularização registrada hoje: <b>${esc(RESULTADOS_REG[feito] || feito)}</b></div>` : ''}
+<button type="button" class="btn b-dark" style="margin-top:10px" data-acao="regularizar" data-m="${esc(p.m)}">${ic('qrcode')} Regularizar mensalidade</button>
+<div class="reg-apoio reg-apoio-ficha">${botaoRoteiro(p.m)}</div></div>`;
 }
 /** 15.6 (só na demonstração, para o Igor avaliar): uma linha recolhida com a clínica e o botão Mostrar ao cliente. */
 function htmlArgumentos() {

@@ -1,8 +1,7 @@
-// Visita de relacionamento (v0.7, contrato 15.2 + 15.2a, Igor 17/12): só para filiado em atraso. Não é cobrança:
-// o vendedor faz uma sondagem de cuidado em 3 passos (um por tela) e, no fim, "descobre" a mensalidade em aberto
-// como quem acabou de ver no sistema. Depois: QR do link oficial (o titular abre no PRÓPRIO celular; o vendedor nunca
-// digita dado de pagamento) e os 5 resultados. O resultado vira o evento `regularizacao` na fila (como os outros).
-// Texto a falar em letra grande; conduta (o que fazer) em letra pequena.
+// Regularizar mensalidade (v0.7.1, contrato 15.2 + 15.2a; Igor 17/12 reprovou o fluxo forçado de 3 passos): só para
+// filiado em atraso. A folha abre direto no QR do link oficial (o titular abre no PRÓPRIO celular; o vendedor nunca
+// digita dado de pagamento) e nos 5 resultados. O roteiro da 15.2a virou "Ideia de roteiro": botão opcional, só leitura.
+// O resultado vira o evento `regularizacao` na fila (como os outros); nomes do servidor sem mudança.
 import { ic } from './icones.js';
 import { esc } from './util.js';
 import { qrSvg } from './qr.js';
@@ -62,70 +61,51 @@ export function personalizar(texto, { nome = '', vendedor = '', sexo = '', agora
   return t;
 }
 
-/** Estado da folha: passo 1 (abertura), 2 (sondagem, uma pergunta por vez), 3 (descoberta), 4 (código e resultado). */
-export function novoFluxo() {
-  return { passo: 1, pergunta: 0, ouviu: [], necessidade_tipo: '', necessidade: '' };
-}
-/** Alguma pergunta teve "Precisa de ajuda"? */
-export const precisouAjuda = (st) => st.ouviu.includes('precisa');
-
-/** Avança ou volta um passo (as perguntas contam como telas do passo 2). Devolve o mesmo objeto. */
-export function moverFluxo(st, dir, nPerg = 3) {
-  if (dir > 0) {
-    if (st.passo === 2 && st.pergunta < nPerg - 1) st.pergunta++;
-    else if (st.passo < 4) st.passo++;
-  } else if (st.passo === 2 && st.pergunta > 0) st.pergunta--;
-  else if (st.passo > 1) { st.passo--; if (st.passo === 2) st.pergunta = nPerg - 1; }
-  return st;
+/** Estado da folha Regularizar mensalidade (v0.7.1): só o bloco opcional da necessidade e a observação. */
+export function novaRegularizacao() {
+  return { nec_aberto: false, necessidade_tipo: '', necessidade: '', obs: '' };
 }
 
-const NOME_PASSO = { 1: 'Abertura', 2: 'Sondagem', 3: 'Descoberta', 4: 'Código e resultado' };
+const conduta = (t) => `<div class="rel-conduta">${ic('info-circle')}<span>${esc(t)}</span></div>`;
+/** Botão secundário e discreto que abre a Ideia de roteiro (ficha e folha). */
+export const botaoRoteiro = (m) => `<button type="button" class="link-mini rot-btn" data-acao="rel-roteiro"${m ? ` data-m="${esc(m)}"` : ''}>${ic('message-circle')} Ideia de roteiro</button>`;
 
 /**
- * HTML do passo atual. p = residência do CTN (filiado em atraso); cfg = E.cfg; quem = {vendedor, agora}.
- * Os botões usam data-acao: rel-avancar, rel-voltar, rel-ouviu (data-v bem|precisa), rel-tipo (data-v), reg-res (data-v).
+ * v0.7.1 (Igor 17/12: "um botão para o vendedor poder clicar ou não"): a folha abre direto no QR do link oficial e
+ * nos 5 resultados. A necessidade do cliente é um bloco opcional e recolhido. data-acao: rel-roteiro, rel-tipo, reg-res.
  */
-export function htmlPassoRelacionamento(st, p, cfg = {}, { vendedor = '', agora = new Date() } = {}) {
-  const rot = roteiroDe(cfg);
-  const fala = (t) => `<p class="rel-fala">${esc(personalizar(t, { nome: p.n, vendedor, sexo: p.sexo, agora }))}</p>`;
-  const conduta = (t) => `<div class="rel-conduta">${ic('info-circle')}<span>${esc(t)}</span></div>`;
-  const pontos = [1, 2, 3].map((i) => `<i class="${i < Math.min(st.passo, 4) ? 'feito' : i === st.passo ? 'agora' : ''}"></i>`).join('');
-  const topo = `<div class="rel-topo">${st.passo > 1 ? `<button type="button" class="ico-btn" data-acao="rel-voltar" aria-label="Voltar um passo">${ic('arrow-left')}</button>` : `<span class="rel-ic" aria-hidden="true">${ic('heart-handshake')}</span>`}
-<div class="flex1"><b class="rel-tit">Visita de relacionamento</b><span class="rel-k">${st.passo <= 3 ? `Passo ${st.passo} de 3 · ` : ''}${NOME_PASSO[st.passo]}</span></div><span class="rel-pontos" aria-hidden="true">${pontos}</span></div>`;
-  let corpo = '';
-  if (st.passo === 1) {
-    corpo = `${fala(rot.abertura)}${conduta('Fale só com o titular e em particular. Tom leve: é uma visita de cuidado.')}
-<button type="button" class="btn b-dark" style="margin-top:16px" data-acao="rel-avancar">Continuar ${ic('chevron-right')}</button>
-<button type="button" class="link-mini rel-aus" data-acao="reg-res" data-v="titular_ausente">${ic('user')} Titular ausente: registrar e encerrar</button>`;
-  } else if (st.passo === 2) {
-    const k = Math.min(st.pergunta, rot.perguntas.length - 1);
-    const ouviu = st.ouviu[k] || '';
-    const ultima = k === rot.perguntas.length - 1;
-    const nec = ouviu === 'precisa' ? `<div class="rel-nec">
-<div class="lbl" style="margin-top:0">Do que o cliente precisa?</div>
-<div class="chips">${Object.entries(TIPOS_NECESSIDADE).map(([v, t]) => `<button type="button" class="chip${st.necessidade_tipo === v ? ' on' : ''}" data-acao="rel-tipo" data-v="${v}" aria-pressed="${st.necessidade_tipo === v}">${esc(t)}</button>`).join('')}</div>
+export function htmlFolhaRegularizar(p, cfg = {}, st = novaRegularizacao()) {
+  const link = cfg.regularizacao_link || 'https://negociacao.cartaodetodos.com.br';
+  let qr;
+  try { qr = qrSvg(link, { rotulo: 'QR Code do link oficial de negociação' }); } catch (_) { qr = '<div class="vazio">Não foi possível gerar o QR Code.</div>'; }
+  const chips = Object.entries(TIPOS_NECESSIDADE).map(([v, t]) => `<button type="button" class="chip${st.necessidade_tipo === v ? ' on' : ''}" data-acao="rel-tipo" data-v="${v}" aria-pressed="${st.necessidade_tipo === v}">${esc(t)}</button>`).join('');
+  return `<div class="rel-topo"><span class="rel-ic" aria-hidden="true">${ic('qrcode')}</span><div class="flex1"><b class="rel-tit">Regularizar mensalidade</b><span class="rel-k">${esc(p.n || '')} · Matrícula ${esc(p.m)}</span></div></div>
+<div class="reg-qr">${qr}<div class="reg-qr-t"><b>O titular aponta a câmera do próprio celular</b><span>Abre o site oficial de negociação. Nenhum dado de pagamento é digitado neste aparelho.</span><span class="reg-link">${esc(link.replace(/^https:\/\//, ''))}</span></div></div>
+<div class="reg-apoio">${botaoRoteiro()}<span class="reg-aviso">${ic('lock')} Fale só com o titular e em particular</span></div>
+<details class="rel-nec"${st.nec_aberto ? ' open' : ''}><summary>${ic('stethoscope')}<span class="flex1">O cliente precisa de algo? <i>(opcional)</i></span>${ic('chevron-down')}</summary>
+<div class="chips" style="margin-top:10px">${chips}</div>
 <div class="inp" style="margin-top:8px"><textarea id="rel-nec" rows="2" maxlength="200" placeholder="Detalhe em poucas palavras (opcional)">${esc(st.necessidade)}</textarea></div>
-${conduta('Oriente o agendamento pela central da unidade. O vendedor não faz o agendamento.')}</div>` : '';
-    corpo = `<div class="rel-perg">Pergunta ${k + 1} de ${rot.perguntas.length}</div>${fala(rot.perguntas[k])}
-<div class="lbl">O que você ouviu?</div>
-<div class="row" style="gap:8px"><button type="button" class="btn btn-p flex1 ${ouviu === 'bem' ? 'b-lime' : 'b-out'}" data-acao="rel-ouviu" data-v="bem" aria-pressed="${ouviu === 'bem'}">${ic('mood-smile')} Está tudo bem</button><button type="button" class="btn btn-p flex1 ${ouviu === 'precisa' ? 'b-lime' : 'b-out'}" data-acao="rel-ouviu" data-v="precisa" aria-pressed="${ouviu === 'precisa'}">${ic('stethoscope')} Precisa de ajuda</button></div>
-${nec}
-<button type="button" class="btn b-dark" style="margin-top:14px" data-acao="rel-avancar" ${ouviu ? '' : 'disabled'}>${ultima ? 'Continuar' : 'Próxima pergunta'} ${ic('chevron-right')}</button>`;
-  } else if (st.passo === 3) {
-    corpo = `${fala(rot.descoberta)}${conduta(rot.conduta)}
-<button type="button" class="btn b-dark" style="margin-top:16px" data-acao="rel-avancar">${ic('qrcode')} Mostrar o código</button>`;
-  } else {
-    const link = cfg.regularizacao_link || 'https://negociacao.cartaodetodos.com.br';
-    let qr;
-    try { qr = qrSvg(link, { rotulo: 'QR Code do link oficial de negociação' }); } catch (_) { qr = '<div class="vazio">Não foi possível gerar o QR Code.</div>'; }
-    const necTxt = precisouAjuda(st) && (st.necessidade_tipo || st.necessidade) ? `<div class="rel-nec-ok">${ic('stethoscope')}<span>Necessidade registrada: <b>${esc([TIPOS_NECESSIDADE[st.necessidade_tipo], st.necessidade].filter(Boolean).join(' · '))}</b></span></div>` : '';
-    corpo = `<div class="reg-qr">${qr}<div class="reg-qr-t"><b>O titular aponta a câmera do próprio celular</b><span>Abre o site oficial de negociação. Nenhum dado de pagamento é digitado neste aparelho.</span><span class="reg-link">${esc(link.replace(/^https:\/\//, ''))}</span></div></div>
-${necTxt}
+${conduta('Oriente o agendamento pela central da unidade. O vendedor não faz o agendamento.')}</details>
 <div class="lbl">Resultado</div>
 <div class="reg-res">${ORDEM_REG.map((k) => `<button type="button" class="opcao-grande" data-acao="reg-res" data-v="${k}"><span class="og-ic ${k === 'regularizou_na_hora' ? 'og-lime' : ''}">${ic(ICONE_REG[k])}</span><span class="flex1"><b>${esc(RESULTADOS_REG[k])}</b></span>${ic('chevron-right')}</button>`).join('')}</div>
-<label class="lbl" for="reg-obs" style="display:block">Observação (opcional)</label><div class="inp"><textarea id="reg-obs" rows="2" maxlength="300" placeholder="Opcional"></textarea></div>`;
-  }
-  return `${topo}<div class="sub rel-quem">${esc(p.n || '')} · Matrícula ${esc(p.m)}</div>${corpo}<div id="f-erro" role="alert"></div>`;
+<label class="lbl" for="reg-obs" style="display:block">Observação (opcional)</label><div class="inp"><textarea id="reg-obs" rows="2" maxlength="300" placeholder="Opcional">${esc(st.obs)}</textarea></div>
+<div id="f-erro" role="alert"></div>`;
+}
+
+/**
+ * v0.7.1: "Ideia de roteiro (opcional)": o roteiro inteiro numa tela só, que rola, personalizado. Só leitura de apoio:
+ * nada a marcar. data-acao: rot-fechar.
+ */
+export function htmlIdeiaRoteiro(p, cfg = {}, { vendedor = '', agora = new Date() } = {}) {
+  const rot = roteiroDe(cfg);
+  const pz = (t) => esc(personalizar(t, { nome: p.n, vendedor, sexo: p.sexo, agora }));
+  const sec = (n, tit, corpo) => `<div class="rot-sec"><div class="rot-k"><span>${n}</span>${tit}</div>${corpo}</div>`;
+  return `<div class="rel-topo"><span class="rel-ic" aria-hidden="true">${ic('message-circle')}</span><div class="flex1"><b class="rel-tit">Ideia de roteiro <i class="rot-opc">(opcional)</i></b><span class="rel-k">Apoio para a conversa com ${esc(personalizar('[nome]', { nome: p.n }))} · use se quiser</span></div></div>
+${sec(1, 'Abertura', `<p class="rot-fala">${pz(rot.abertura)}</p>`)}
+${sec(2, 'Sondagem', `<ul class="rot-lista">${rot.perguntas.map((q) => `<li>${pz(q)}</li>`).join('')}</ul>`)}
+${sec(3, 'Descoberta', `<p class="rot-fala">${pz(rot.descoberta)}</p>`)}
+${conduta(rot.conduta)}
+<button type="button" class="btn b-out" style="margin-top:16px" data-acao="rot-fechar">${ic('x')} Fechar</button>`;
 }
 
 /** Campos do evento regularizacao (contrato 15.2 + 15.2a). Devolve {campos} ou {erro}. */

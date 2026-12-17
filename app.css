@@ -301,3 +301,25 @@ details.recolhe[open]>summary .ic{transform:rotate(180deg)}
 .tc-esp{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 .tc-esp li{padding:9px 14px;border-radius:14px;background:#E6F1DC;font-size:19px;font-weight:600;color:#1F4630}
 .tc-fechar{margin-top:auto;align-self:center;display:flex;align-items:center;gap:6px;min-height:48px;padding:0 22px;border-radius:16px;border:1.5px solid #CBD6C8;background:#fff;font:inherit;font-weight:700;color:#2C4439}
+
+/* v0.7.1: Regularizar mensalidade direto no código + Ideia de roteiro (opcional, só leitura) */
+.reg-apoio{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}
+.reg-apoio-ficha{justify-content:center;margin-top:8px}
+.rot-btn{background:#fff;border:1px solid #D6DDD3}
+.reg-aviso{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#7A877F}
+.reg-aviso .ic{font-size:14px}
+details.rel-nec{padding:0;margin-top:12px;background:#EDF2F6}
+details.rel-nec>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:50px;padding:0 14px;cursor:pointer;font-weight:700;font-size:14px;color:#33546A}
+details.rel-nec>summary::-webkit-details-marker{display:none}
+details.rel-nec>summary i{font-style:normal;font-weight:500;color:#5E7488}
+details.rel-nec[open]>summary .ic:last-child{transform:rotate(180deg)}
+details.rel-nec[open]{padding-bottom:12px}
+details.rel-nec>:not(summary){margin-left:12px;margin-right:12px}
+.rot-opc{font-style:normal;font-weight:500;color:var(--cinza);font-size:14px}
+.rot-sec{margin-top:14px}
+.rot-k{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#33546A;text-transform:uppercase;letter-spacing:.4px}
+.rot-k span{width:22px;height:22px;border-radius:50%;background:#E3EEF5;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.rot-fala{margin:8px 0 0;padding:14px 16px;border-radius:18px;background:#fff;font-size:17px;line-height:1.45;font-weight:600;color:#17301F;box-shadow:0 2px 12px rgba(15,61,46,.06)}
+.rot-lista{margin:8px 0 0;padding:6px 16px 6px 34px;border-radius:18px;background:#fff;box-shadow:0 2px 12px rgba(15,61,46,.06)}
+.rot-lista li{padding:8px 0;font-size:16.5px;line-height:1.4;font-weight:600;color:#17301F}
+.rot-lista li+li{border-top:1px solid #EEF1EC}

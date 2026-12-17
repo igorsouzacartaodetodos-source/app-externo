@@ -19,7 +19,7 @@ import {
   UIP, telaPortas, telaPorta, htmlListaPortas, montarMapaPortas, desenharPortasNoMapa, soltarMapaPortas, htmlFolhaBater,
   UIR, telaRuasDia, htmlListaRuasDia, montarMapaRuasDia, desenharRuasDiaNoMapa, soltarMapaRuasDia, REG, htmlTelaCliente,
 } from './portas-tela.js';
-import { novoFluxo, moverFluxo, roteiroDe, htmlPassoRelacionamento, montarEventoRegularizacao } from './regularizacao.js';
+import { novaRegularizacao, htmlFolhaRegularizar, htmlIdeiaRoteiro, montarEventoRegularizacao } from './regularizacao.js';
 import { RET, proximoRetornoVisita, situacaoRetorno, chaveRetorno, avisoRegiao, linkRota, horaH } from './retorno.js';
 import { ordemDeVisita, pontosDaRua } from './ordem.js';
 import { ruaDoItem, posicaoCasa, carregarRuas } from './ruas.js';
@@ -1019,40 +1019,49 @@ function folhaBater(alvo) {
   });
 }
 
-// ---------- v0.7 (contrato 15.2a): Visita de relacionamento ----------
-/** 3 passos, um por tela (abertura, sondagem com 3 perguntas, descoberta), depois o código e os 5 resultados. */
-function folhaRelacionamento(p, inicial = {}) {
-  const st = { ...novoFluxo(), ...inicial };
-  const nPerg = roteiroDe(E.cfg).perguntas.length;
-  const vendedor = DEMO ? 'Rafael' : ((E.sessao && E.sessao.vendedor && E.sessao.vendedor.nome) || '');
+// ---------- v0.7.1 (contrato 15.2 + 15.2a): Regularizar mensalidade + Ideia de roteiro (opcional) ----------
+const nomeVendedorRoteiro = () => (DEMO ? 'Rafael' : ((E.sessao && E.sessao.vendedor && E.sessao.vendedor.nome) || ''));
+/** Folha direta: QR do link oficial, necessidade opcional (recolhida) e os 5 resultados. */
+function folhaRegularizar(p, inicial = {}) {
+  const st = { ...novaRegularizacao(), ...inicial };
   renovarGpsPortas();
-  const pintar = (f) => { f.querySelector('#rel-corpo').innerHTML = htmlPassoRelacionamento(st, p, E.cfg, { vendedor }); f.scrollTop = 0; };
-  abrirFolha('folha-relacionamento', '<div id="rel-corpo"></div>', (f) => {
+  let vendoRoteiro = false;
+  const pintar = (f) => {
+    f.querySelector('#rel-corpo').innerHTML = vendoRoteiro ? htmlIdeiaRoteiro(p, E.cfg, { vendedor: nomeVendedorRoteiro() }) : htmlFolhaRegularizar(p, E.cfg, st);
+    f.scrollTop = 0;
+  };
+  abrirFolha('folha-regularizar', '<div id="rel-corpo"></div>', (f) => {
     pintar(f);
     let gravando = false;
-    f.addEventListener('input', (e) => { if (e.target.id === 'rel-nec') st.necessidade = e.target.value; });
+    f.addEventListener('input', (e) => { if (e.target.id === 'rel-nec') st.necessidade = e.target.value; if (e.target.id === 'reg-obs') st.obs = e.target.value; });
+    f.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('rel-nec')) st.nec_aberto = e.target.open; }, true);
     f.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-acao]'); if (!b || b.disabled) return;
       const a = b.dataset.acao;
-      if (a === 'rel-avancar') { moverFluxo(st, 1, nPerg); pintar(f); return; }
-      if (a === 'rel-voltar') { moverFluxo(st, -1, nPerg); pintar(f); return; }
-      if (a === 'rel-ouviu') { st.ouviu[st.pergunta] = b.dataset.v; pintar(f); return; }
-      if (a === 'rel-tipo') { st.necessidade_tipo = st.necessidade_tipo === b.dataset.v ? '' : b.dataset.v; pintar(f); return; }
+      if (a === 'rel-roteiro') { vendoRoteiro = true; pintar(f); return; }
+      if (a === 'rot-fechar') { vendoRoteiro = false; pintar(f); return; } // volta ao código, sem perder o que foi marcado
+      if (a === 'rel-tipo') {
+        st.necessidade_tipo = st.necessidade_tipo === b.dataset.v ? '' : b.dataset.v;
+        f.querySelectorAll('[data-acao="rel-tipo"]').forEach((c) => { const on = c.dataset.v === st.necessidade_tipo; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+        return;
+      }
       if (a !== 'reg-res' || gravando) return;
-      const precisa = st.ouviu.includes('precisa');
       const gps = gpsPortas && gpsPortas.lat != null ? { lat: gpsPortas.lat, lng: gpsPortas.lng } : null;
-      const r = montarEventoRegularizacao(p, b.dataset.v, {
-        obs: (f.querySelector('#reg-obs') || {}).value || '', gps,
-        necessidade_tipo: precisa ? st.necessidade_tipo : '', necessidade: precisa ? st.necessidade : '',
-      });
+      const r = montarEventoRegularizacao(p, b.dataset.v, { obs: st.obs, gps, necessidade_tipo: st.necessidade_tipo, necessidade: st.necessidade });
       if (r.erro) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(r.erro)}</div>`; return; }
       gravando = true;
       await registrar('regularizacao', r.campos);
       REG.set(String(p.m), b.dataset.v);
       fecharFolha();
-      toast(`Visita de relacionamento registrada · ${RESULTADOS_REG[b.dataset.v]}`, 'heart-handshake');
+      toast(`Regularização registrada · ${RESULTADOS_REG[b.dataset.v]}`, 'circle-check');
       desenhar(false);
     });
+  });
+}
+/** Aberta pela ficha: só o roteiro, para ler. Fechar = fecha a folha. */
+function folhaIdeiaRoteiro(p) {
+  abrirFolha('folha-roteiro', htmlIdeiaRoteiro(p, E.cfg, { vendedor: nomeVendedorRoteiro() }), (f) => {
+    f.addEventListener('click', (e) => { if (e.target.closest('[data-acao="rot-fechar"]')) fecharFolha(); });
   });
 }
 
@@ -1340,7 +1349,8 @@ const acoes = {
   bater(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaBater({ p }); },
   // v0.7
   'conf-ok'() { return dispensarConfirmacoes(); },
-  regularizar(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaRelacionamento(p); },
+  regularizar(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaRegularizar(p); },
+  'rel-roteiro'(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaIdeiaRoteiro(p); },
   'mostrar-cliente'() { abrirTelaCliente(); },
   'fechar-cliente'() { fecharTelaCliente(); },
   'ret-confirmar'(b) { const l = lead(b.dataset.id); if (l) return confirmarRetorno(l); },
@@ -1598,17 +1608,11 @@ function abrirDemoPortas() {
   demoPortasAberta = true;
   const q = new URLSearchParams(location.search);
   if (q.get('abrir') === 'bater') { const p = portaPorMatricula(q.get('m') || ''); if (p) folhaBater({ p }); }
-  // 15.2a: ?abrir=relacionamento[&m=<matrícula>]&passo=1|2|3|4[&pergunta=0..2][&precisa=1]
-  if (q.get('abrir') === 'relacionamento') {
+  // v0.7.1: ?abrir=regularizar|roteiro[&m=<matrícula>][&nec=1]
+  if (q.get('abrir') === 'regularizar' || q.get('abrir') === 'roteiro') {
     const p = portaPorMatricula(q.get('m') || '') || memoriaPortas().portas.find((x) => x.st === 'filiado' && x.atraso);
-    if (p) {
-      const passo = Number(q.get('passo') || 1); const k = Number(q.get('pergunta') || 0);
-      const ini = { passo, pergunta: k, ouviu: [] };
-      const nec = { necessidade_tipo: 'exame', necessidade: 'Exame de sangue para o filho' };
-      if (passo >= 3) Object.assign(ini, { ouviu: ['bem', 'precisa', 'bem'] }, nec);
-      else if (passo === 2) { for (let i = 0; i < k; i++) ini.ouviu[i] = 'bem'; if (q.get('precisa') === '1') { ini.ouviu[k] = 'precisa'; Object.assign(ini, nec); } }
-      folhaRelacionamento(p, ini);
-    }
+    if (p && q.get('abrir') === 'roteiro') folhaIdeiaRoteiro(p);
+    else if (p) folhaRegularizar(p, q.get('nec') === '1' ? { nec_aberto: true, necessidade_tipo: 'exame', necessidade: 'Exame de sangue para o filho' } : {});
   }
   const r = q.get('rua');
   if (r != null && ruaDaMemoria(r)) { UIP.abertas.clear(); UIP.abertas.add(Number(r)); atualizarListaPortas(); }
