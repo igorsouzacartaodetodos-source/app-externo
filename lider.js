@@ -5,7 +5,7 @@ import { ic } from './icones.js';
 import { chamar, codigoErro, mensagemErro } from './api.js';
 import { cepBonito } from './ruas.js';
 import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, telefoneBonito, soDigitos } from './util.js';
-import { E as EV, usarSessaoLider, sair as sairCarteira, ehLider } from './estado.js';
+import { E as EV, usarSessaoLider, sair as sairCarteira, ehLider, RESULTADOS_REG, CANAIS_REG } from './estado.js';
 import {
   configurarMapa, htmlMapa, montarMapa, pararMapa, atualizarMapa, carregar as carregarMapa, selecionarMapa, trocarDataMapa,
   preselecionarMapa, limparMapa,
@@ -625,6 +625,81 @@ function parVisitas(ru) {
   return `<div class="mk-par t-menta"><div class="mk-par-g">${subK('door', 'Visitas registradas no mês', fmt(v), 'bk-vis')}${subK('user-check', 'Ex-filiados elegíveis visitados', fmt(ru.alvos_batidos_mes), 'bk-eleg')}</div>${barra}</div>`;
 }
 
+// ---------- 15.8: Regularizações no Mês (partes por resultado que somam o total; BI e ZTALK separados) ----------
+const ORDEM_RES_LIDER = ['pagou_pix', 'pagou_site', 'chamou_adimplencia', 'vai_regularizar', 'titular_ausente', 'recusou', 'ja_em_dia', 'regularizou_na_hora'];
+const CURTO_RES = { pagou_pix: 'pelo PIX', pagou_site: 'no site oficial', chamou_adimplencia: 'chamaram a Adimplência', vai_regularizar: 'vão regularizar depois', titular_ausente: 'titular ausente', recusou: 'recusaram', ja_em_dia: 'já em dia', regularizou_na_hora: 'regularizaram na hora (registro antigo)' };
+const COR_RES = { pagou_pix: '#7FB89A', pagou_site: '#9CC3D8', chamou_adimplencia: '#B9D98A', vai_regularizar: '#E6CF8F', titular_ausente: '#C9C3D9', recusou: '#E3B2A8', ja_em_dia: '#BFCBC3', regularizou_na_hora: '#A9C7B4' };
+function partesReg(e) {
+  const pr = e.regularizacoes_por_resultado || {};
+  // 15.9: as 8 chaves conhecidas na ordem; resultado antigo fora da lista entra com o próprio nome, no fim
+  const ks = [...ORDEM_RES_LIDER, ...Object.keys(pr).filter((k) => !ORDEM_RES_LIDER.includes(k)).sort()];
+  return ks.filter((k) => num(pr[k]) > 0).map((k) => [k, num(pr[k])]);
+}
+/** "2 pelo PIX + 1 no site oficial + … = 9" (a soma das partes; o total do servidor aparece se não bater). */
+function contaPorResultado(e) {
+  const ps = partesReg(e);
+  const t = ps.reduce((a, [, n]) => a + n, 0);
+  const tot = e.regularizacoes != null ? num(e.regularizacoes) : t;
+  const txt = ps.length ? `${ps.map(([k, n]) => `${fmt(n)} ${CURTO_RES[k] || k.replace(/_/g, ' ')}`).join(' + ')} = ${fmt(t)}` : '0';
+  return t === tot ? txt : `${txt} (o servidor informou ${fmt(tot)})`;
+}
+const sim = (v) => v === true || /^(sim|s|true|1)$/i.test(String(v == null ? '' : v));
+function cartaoRegularizacoes(e, vs, lista) {
+  if (!e.regularizacoes_por_resultado) return '';
+  const ps = partesReg(e); const t = ps.reduce((a, [, n]) => a + n, 0);
+  const barra = t ? `<div class="reg-barra" role="img" aria-label="Regularizações por resultado">${ps.map(([k, n]) => `<i style="flex:${n};background:${COR_RES[k] || '#D6DDD3'}"></i>`).join('')}</div>` : '';
+  const leg = ps.map(([k, n]) => `<li><i style="background:${COR_RES[k] || '#D6DDD3'}"></i><span class="flex1">${esc(RESULTADOS_REG[k] || k)}</span><b>${fmt(n)}</b></li>`).join('');
+  const chamadas = num((e.regularizacoes_por_resultado || {}).chamou_adimplencia);
+  const sep = `<div class="reg-sep">
+<div>${ic('building-bank')}<span class="flex1">Pagamentos confirmados no BI</span><b>${e.pagamentos_confirmados == null ? '—' : fmt(e.pagamentos_confirmados)}</b></div>
+<div>${ic('brand-whatsapp')}<span class="flex1">Chamadas confirmadas na ZTALK</span><b>${e.ztalk_confirmados == null ? '—' : `${fmt(e.ztalk_confirmados)} <small>de ${fmt(chamadas)}</small>`}</b></div>
+<p>Conferidos pelo Mac na leitura do BI e da ZTALK. Separados: nunca somados às vendas.</p></div>`;
+  return `<div class="card mes-reg"><div class="row" style="justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><div class="lbl" style="margin:0">Regularizações</div><span class="sub" style="margin:0">filiados em atraso · não são vendas</span></div>
+<div class="mes-reg-g"><div><div class="n">${fmt(t)}</div><div class="s">${esc(contaPorResultado(e))}</div>${barra}<ul class="reg-leg">${leg}</ul></div>${sep}</div>
+${listaRegularizacoes(lista)}</div>`;
+}
+function listaRegularizacoes(lista) {
+  if (!Array.isArray(lista)) return '';
+  if (!lista.length) return '<div class="sub" style="margin-top:12px">Nenhuma regularização registrada neste mês.</div>';
+  const ok = (v, txt) => (v == null || v === '' ? '<span class="tag-c">a conferir</span>' : sim(v) ? `<span class="tag-c ok">${ic('check')} ${txt}</span>` : '<span class="tag-c nao">não</span>');
+  const linhas = lista.slice().sort((a, b) => String(b.em || '').localeCompare(String(a.em || ''))).map((x) => `<tr>
+<td>${esc(ddmm(x.em))}</td><td>${esc(x.vendedor_nome || x.vendedor || '')}</td>
+<td><b>${esc(x.matricula || '')}</b>${x.nome ? `<div class="s">${esc(x.nome)}</div>` : ''}</td>
+<td>${esc(x.resultado_nome || RESULTADOS_REG[x.resultado] || x.resultado || '')}${x.canal ? `<div class="s">${esc(CANAIS_REG[x.canal] || x.canal)}</div>` : ''}</td>
+<td>${x.comprovante_id ? (x.comprovante_completo === false ? '<span class="tag-c">chegando</span>' : `<button type="button" class="link-mini" data-l="ver-comprovante" data-v="${esc(x.comprovante_id)}" data-t="${esc(`${x.matricula || ''} · ${x.resultado_nome || RESULTADOS_REG[x.resultado] || ''}`)}">${ic('photo')} Ver</button>`) : '<span class="s">—</span>'}</td>
+<td>${x.resultado === 'chamou_adimplencia' ? ok(x.ztalk_confirmado, 'ZTALK') : '<span class="s">—</span>'}</td>
+<td>${ok(x.pagamento_confirmado, x.pagamento_em ? ddmm(x.pagamento_em) : 'BI')}</td></tr>`).join('');
+  return `<details class="reg-lista"${lista.length <= 12 ? ' open' : ''}><summary>${ic('list-details')} Regularizações do mês · ${fmt(lista.length)}</summary>
+<div class="rola"><table class="reg-tab"><thead><tr><th>Dia</th><th>Vendedor</th><th>Matrícula</th><th>Resultado</th><th>Comprovante</th><th>ZTALK</th><th>Pagamento no BI</th></tr></thead><tbody>${linhas}</tbody></table></div></details>`;
+}
+/** 15.8: comprovante aberto pelo lider_comprovante (imagem em base64; nunca guardada no aparelho do líder). */
+async function verComprovante(id, titulo) {
+  fecharJanela();
+  const fundo = document.createElement('div');
+  fundo.className = 'lid-modal'; fundo.id = 'lid-modal';
+  fundo.innerHTML = `<div class="caixa-modal lid" style="display:block;min-height:0;max-width:560px" role="dialog" aria-modal="true" aria-label="Comprovante"><h2>Comprovante</h2><div class="sub" style="margin-top:0">${esc(titulo || '')}</div><div id="lm-corpo" class="comp-corpo"><div class="sub">Carregando…</div></div>
+<div class="row" style="margin-top:16px;justify-content:flex-end"><button type="button" class="btn b-out" data-lm="cancelar">Fechar</button></div></div>`;
+  document.body.appendChild(fundo);
+  fundo.addEventListener('click', (e) => { if (e.target === fundo || e.target.closest('[data-lm="cancelar"]')) fecharJanela(); });
+  const r = await api('lider_comprovante', { comprovante_id: id });
+  const corpo = fundo.querySelector('#lm-corpo'); if (!corpo) return;
+  const src = imagemDoComprovante(r);
+  const rg = r && r.regularizacao; // 15.9: {dia, matricula, resultado, resultado_nome, canal}
+  const info = rg ? `<div class="sub" style="margin:0 0 10px">${esc([ddmm(rg.dia), rg.matricula, rg.resultado_nome || RESULTADOS_REG[rg.resultado], CANAIS_REG[rg.canal]].filter(Boolean).join(' · '))}${r.vendedor ? ` · ${esc(r.vendedor)}` : ''}</div>` : '';
+  const falta = r && r.ok && r.completo === false ? `O comprovante ainda não chegou inteiro (${fmt(num(r.recebidas))} de ${fmt(num(r.total))} partes). O aparelho do vendedor envia o restante quando houver internet.` : '';
+  corpo.innerHTML = src ? `${info}<img class="comp-img" src="${esc(src)}" alt="Comprovante enviado pelo vendedor">` : `${info}<div class="banner" style="background:#FDE3DF;color:#7E2214">${esc(falta || (r && r.ok ? 'O comprovante ainda não chegou inteiro.' : textoErro(r)))}</div>`;
+}
+/** 15.9: {ok, completo, mime, dados} (base64 inteiro, só quando completo). Reserva: {data_url} ou {partes:[…]}. */
+export function imagemDoComprovante(r) {
+  if (!r || !r.ok || r.completo === false) return '';
+  if (typeof r.data_url === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.data_url)) return r.data_url;
+  const dados = typeof r.dados === 'string' ? r.dados : Array.isArray(r.partes) ? r.partes.join('') : '';
+  const mime = /^image\/(jpeg|png|webp)$/.test(r.mime || '') ? r.mime : 'image/jpeg';
+  return /^[A-Za-z0-9+/=]+$/.test(dados) ? `data:${mime};base64,${dados}` : '';
+}
+/** Só para os testes. */
+export const _regLider = { contaPorResultado, cartaoRegularizacoes, listaRegularizacoes };
+
 function corpoMes(st) {
   const D = dadosMes(st.r);
   const { e, vs, du, dp } = D;
@@ -653,7 +728,8 @@ ${medidorHero(e)}
   const regNa = num(e.regularizacoes_na_hora); const regT = num(e.regularizacoes);
   const reg = temReg ? miniK('t-azul', 'heart-handshake', 'Regularizações registradas', fmt(regT),
     `${pl(regNa, 'na hora', 'na hora')} + ${fmt(Math.max(0, regT - regNa))} com outro resultado = ${fmt(regT)} · não somadas às vendas`) : '';
-  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${lanc}${ind}${med}${fal}${reg}</div></div>`;
+  const regNovo = cartaoRegularizacoes(e, vs, st.regs);
+  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${lanc}${ind}${med}${fal}${regNovo ? '' : reg}</div></div>`;
   const ru = r.ruas;
   const ruas = ru ? `<div class="card mes-ruas"><div class="lbl">Ruas e visitas</div>${ru.indisponivel ? '<div class="sub">Dados das ruas indisponíveis no momento.</div>' : `${parRuas(ru)}${parVisitas(ru)}`}</div>` : '';
   // "As partes somam o total" (Igor 09/12): a conta inteira, recolhida
@@ -671,14 +747,15 @@ ${conta('Projeção', `média por dia trabalhado × dias úteis do mês, menos f
 ${conta('Média por dia trabalhado', `${fmt(e.vendas_mes)} ÷ ${fmt(e.dias_trabalhados)} = ${dec(e.media_dia)}`)}
 ${conta('Vendas lançadas aguardando confirmação no CTN', `${esc(soma(vs, 'lancadas_aguardando_ctn', e.lancadas_aguardando_ctn))} (separadas: nunca somadas às vendas)`)}
 ${conta('Faltas', esc(soma(vs, 'faltas', e.faltas)))}
-${temReg ? conta('Regularizações registradas', `${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; na hora: ${esc(soma(vs, 'regularizacoes_na_hora', e.regularizacoes_na_hora))} (visitas de relacionamento a filiados em atraso; não contam como venda)`) : ''}
+${regNovo ? conta('Regularizações', `${esc(contaPorResultado(e))} · por vendedor: ${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; pagamentos confirmados no BI e chamadas confirmadas na ZTALK ficam separados e nunca são somados às vendas`) : ''}
+${temReg && !regNovo ? conta('Regularizações registradas', `${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; na hora: ${esc(soma(vs, 'regularizacoes_na_hora', e.regularizacoes_na_hora))} (visitas de relacionamento a filiados em atraso; não contam como venda)`) : ''}
 ${ru && !ru.indisponivel ? conta('Ruas', `${fmt(ru.em_andamento)} em andamento + ${fmt(ru.concluidas_mes)} concluídas no mês = ${fmt(num(ru.em_andamento) + num(ru.concluidas_mes))}`) : ''}
 ${ru && !ru.indisponivel ? conta('Visitas', `${fmt(ru.alvos_batidos_mes)} em ex-filiados elegíveis + ${fmt(Math.max(0, num(ru.portas_batidas_mes) - num(ru.alvos_batidos_mes)))} nas demais residências = ${fmt(ru.portas_batidas_mes)}`) : ''}
 ${Array.isArray(r.producao_diaria) ? conta('Vendas por dia', `soma dos dias = ${fmt(r.producao_diaria.reduce((s, d) => s + num(d.total), 0))} · vendas confirmadas do mês = ${fmt(e.vendas_mes)}`) : ''}
 </dl></details>`;
   return `<div class="grid mes-a">${hero}${faltam}${proj}</div>
 <div class="grid mes-b">${graficoEvolucao(D, r.producao_diaria)}${cartaoVendedores(D)}</div>
-<div class="grid mes-c">${outros}${ruas}</div>${como}`;
+<div class="grid mes-c">${outros}${ruas}</div>${regNovo}${como}`;
 }
 
 function telaMes() {
@@ -688,7 +765,7 @@ function telaMes() {
   return topo + estadoCarga(st, 'recarregar') + corpoMes(st);
 }
 /** Só para os testes: o miolo da aba Mês a partir de uma resposta do lider_painel (período mês). */
-export function htmlMesParaTeste(r, mes = mesTxt()) { return corpoMes({ mes, r, abertos: new Set() }); }
+export function htmlMesParaTeste(r, mes = mesTxt(), regs = null) { return corpoMes({ mes, r, abertos: new Set(), regs }); }
 
 function telaRanking() {
   const st = L.mes;
@@ -783,9 +860,11 @@ const CARGAS = {
     const st = L.mes;
     const pedido = (st.pedido = (st.pedido || 0) + 1);
     await carregar(st, async () => {
-      const r = await api('lider_painel', { periodo: 'mes', data: dataDoMes(st.mes) });
+      // 15.8: a lista das regularizações vem no painel (regularizacoes_lista) ou pelo lider_regularizacoes
+      const [r, rl] = await Promise.all([api('lider_painel', { periodo: 'mes', data: dataDoMes(st.mes) }), api('lider_regularizacoes', { mes: st.mes })]);
       if (pedido !== st.pedido) return { ok: true, velha: true };
       if (r.ok) { st.r = r; L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; }
+      st.regs = Array.isArray(r.regularizacoes_lista) ? r.regularizacoes_lista : rl && rl.ok && Array.isArray(rl.regularizacoes) ? rl.regularizacoes : null;
       return r;
     });
   },
@@ -911,6 +990,7 @@ const ACOES = {
   'mapa-sel'(b) { selecionarMapa(b.dataset.id); },
   'mapa-recarregar'() { carregarMapa(); },
   recarregar() { CARGAS[L.aba](); },
+  'ver-comprovante'(b) { verComprovante(b.dataset.v, b.dataset.t); },
   periodo(b) { L.hoje.periodo = b.dataset.v; CARGAS.hoje(); },
   'alertas-status'(b) { L.atencao.status = b.dataset.v; L.atencao.sel = null; CARGAS.atencao(); },
   'abrir-lead'(b) { L.leads.sel = b.dataset.id; redesenhar(); },

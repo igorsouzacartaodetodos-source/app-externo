@@ -56,8 +56,56 @@ const MIGRACOES_MES = [2, 1, 1, 0];
 const INDICACOES_MES = [4, 2, 1, 0];
 const VENDAS_INDICACAO_MES = [1, 1, 0, 0];
 // v0.7 (15.2): visitas de relacionamento a filiados em atraso no mês (e, dentro delas, as regularizadas na hora)
-const REGULARIZACOES_MES = [5, 3, 1, 0];
-const REGULARIZACOES_NA_HORA_MES = [2, 1, 0, 0];
+// 15.8: por resultado (as partes somam o total de cada um: 5, 3, 1, 0 = 9); BI e ZTALK separados
+const REG_RES_MES = [
+  { pagou_pix: 2, pagou_site: 1, chamou_adimplencia: 1, vai_regularizar: 1 },
+  { pagou_pix: 1, chamou_adimplencia: 1, titular_ausente: 1 },
+  { recusou: 1 },
+  {},
+];
+const REG_BI_MES = [2, 1, 0, 0]; // pagamentos confirmados na leitura do BI (nunca somados às vendas)
+const REG_ZTALK_MES = [1, 0, 0, 0]; // chamadas à Adimplência confirmadas na ZTALK
+/** 15.9: as 8 chaves sempre presentes (zero quando não houve). */
+const CHAVES_REG = ['regularizou_na_hora', 'vai_regularizar', 'titular_ausente', 'recusou', 'ja_em_dia', 'pagou_pix', 'pagou_site', 'chamou_adimplencia'];
+const porResultado = (o) => Object.fromEntries(CHAVES_REG.map((k) => [k, o[k] || 0]));
+const NOME_RES = { regularizou_na_hora: 'Regularizou na hora', vai_regularizar: 'Vai regularizar depois', titular_ausente: 'Titular ausente', recusou: 'Recusou', ja_em_dia: 'Informou que já está em dia', pagou_pix: 'Pagou na hora pelo PIX', pagou_site: 'Pagou no site oficial', chamou_adimplencia: 'Chamou a Adimplência no WhatsApp' };
+const somaObj = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+const REGULARIZACOES_MES = REG_RES_MES.map(somaObj);
+const REGULARIZACOES_NA_HORA_MES = REG_RES_MES.map((o) => (o.pagou_pix || 0) + (o.pagou_site || 0));
+/** 15.8: lista do mês (uma linha por regularização), coerente com as contagens acima. */
+function listaRegDemo(mesTxt) {
+  const nomes = ['Maria S. Santos', 'Jorge N. Moreira', 'Ana P. Lima', 'Carlos R. Souza', 'Rita M. Alves', 'Paulo T. Rocha', 'Sônia L. Prado', 'Edson F. Dias', 'Vera C. Nunes'];
+  const lista = []; let k = 0;
+  REG_RES_MES.forEach((o, i) => {
+    let bi = REG_BI_MES[i]; let zt = REG_ZTALK_MES[i];
+    for (const [res, n] of Object.entries(o)) for (let j = 0; j < n; j++, k++) {
+      const dia = String(Math.min(16, 2 + k * 2)).padStart(2, '0');
+      const pago = (res === 'pagou_pix' || res === 'pagou_site') && bi > 0 ? (bi--, true) : res === 'pagou_pix' || res === 'pagou_site' ? null : false;
+      lista.push({
+        evento_id: `demo-reg-${k}`, em: `${mesTxt}-${dia}T${String(9 + (k % 7)).padStart(2, '0')}:20:00`, vendedor: VEND[i].chave, vendedor_nome: VEND[i].nome,
+        matricula: `SP${String(900 + k * 37).padStart(9, '0')}`, nome: nomes[k % nomes.length], resultado: res, resultado_nome: NOME_RES[res],
+        canal: { pagou_pix: 'pix', pagou_site: 'site', chamou_adimplencia: 'whatsapp' }[res] || (res === 'vai_regularizar' ? 'site' : ''),
+        comprovante_id: res === 'pagou_pix' || res === 'pagou_site' ? `demo-comp-${k}` : '', comprovante_completo: true,
+        ztalk_confirmado: res === 'chamou_adimplencia' ? (zt > 0 ? (zt--, true) : false) : null,
+        pagamento_confirmado: pago, pagamento_em: pago ? `${mesTxt}-${String(Math.min(17, Number(dia) + 1)).padStart(2, '0')}` : '',
+      });
+    }
+  });
+  return lista;
+}
+/** Imagem neutra no lugar do comprovante (não imita comprovante de banco). */
+function comprovanteDemo() {
+  if (typeof document !== 'undefined' && document.createElement) {
+    const cv = document.createElement('canvas'); cv.width = 480; cv.height = 640;
+    const c = cv.getContext && cv.getContext('2d');
+    if (c) {
+      c.fillStyle = '#E9EEE6'; c.fillRect(0, 0, 480, 640); c.fillStyle = '#9FB3A6'; c.textAlign = 'center';
+      c.font = '600 28px system-ui, sans-serif'; c.fillText('Imagem de demonstração', 240, 310); c.font = '22px system-ui, sans-serif'; c.fillText('(foto do comprovante)', 240, 350);
+      const u = cv.toDataURL('image/png'); return { mime: 'image/png', dados: u.slice(u.indexOf(',') + 1) };
+    }
+  }
+  return { mime: 'image/png', dados: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=' };
+}
 
 let estado = null;
 
@@ -152,6 +200,7 @@ function camposMes(vendedores, data) {
       lancadas_aguardando_ctn: estado.leads.filter((l) => l.status === 'venda' && l.vendedor === v.chave).length,
       migracoes: MIGRACOES_MES[i], indicacoes: INDICACOES_MES[i], vendas_de_indicacao: VENDAS_INDICACAO_MES[i],
       regularizacoes: REGULARIZACOES_MES[i], regularizacoes_na_hora: REGULARIZACOES_NA_HORA_MES[i],
+      regularizacoes_por_resultado: porResultado(REG_RES_MES[i]), pagamentos_confirmados: REG_BI_MES[i], ztalk_confirmados: REG_ZTALK_MES[i],
     });
     // produção diária: as vendas do vendedor espalhadas nos dias trabalhados (soma = vendas do mês)
     const diasV = producao.filter((p) => !diasFalta.has(p.data));
@@ -194,7 +243,9 @@ function painel(periodo = 'dia', data) {
   equipe.projecao_mes = mes.dias_uteis_passados ? Math.round((equipe.vendas_mes / mes.dias_uteis_passados) * mes.dias_uteis) : null;
   equipe.meta_mes = VEND.reduce((s, v) => s + num0(v.meta_mes), 0); // 14.7: soma das metas mensais
   if (m6) {
-    for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao', 'regularizacoes', 'regularizacoes_na_hora']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
+    for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao', 'regularizacoes', 'regularizacoes_na_hora', 'pagamentos_confirmados', 'ztalk_confirmados']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
+    equipe.regularizacoes_por_resultado = {};
+    for (const v of vendedores) for (const [k, n] of Object.entries(v.regularizacoes_por_resultado || {})) equipe.regularizacoes_por_resultado[k] = (equipe.regularizacoes_por_resultado[k] || 0) + n;
     const du = mes.dias_uteis; const dp = mes.dias_uteis_passados;
     const ref = du ? r1((equipe.meta_mes * dp) / du) : 0;
     Object.assign(equipe, {
@@ -286,6 +337,18 @@ export async function responderDemo(acao, d = {}) {
       if (d.ativo != null) v.ativo = !!d.ativo;
       if (d.link_cadastro != null) v.link_cadastro = String(d.link_cadastro);
       return { ok: true };
+    }
+    case 'lider_regularizacoes': { // 15.8
+      const m = /^\d{4}-\d{2}$/.test(String(d.mes || '')) ? d.mes : dataTxt(new Date()).slice(0, 7);
+      return { ok: true, mes: m, regularizacoes: listaRegDemo(m) };
+    }
+    case 'lider_comprovante': {
+      // 15.9: {ok, comprovante_id, completo, mime, dados, total, recebidas, evento_id, vendedor, unidade, completo_em, regularizacao}
+      const x = listaRegDemo(dataTxt(new Date()).slice(0, 7)).find((i) => i.comprovante_id === d.comprovante_id);
+      if (!x) return erro('comprovante_nao_encontrado', 'Comprovante não encontrado.');
+      const img = comprovanteDemo();
+      return { ok: true, comprovante_id: x.comprovante_id, completo: true, mime: img.mime, dados: img.dados, total: 1, recebidas: 1, evento_id: x.evento_id, vendedor: x.vendedor, unidade: "M'Boi Mirim", completo_em: x.em,
+        regularizacao: { dia: x.em.slice(0, 10), matricula: x.matricula, resultado: x.resultado, resultado_nome: x.resultado_nome, canal: x.canal } };
     }
     case 'lider_definir_senha':
     case 'lider_liberar_aparelho':

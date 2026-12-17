@@ -126,9 +126,10 @@ export function dadosDemo() {
       // v0.7 (15.7): config_app como o servidor manda (visita de relacionamento ligada só na demonstração, roteiro padrão da 15.2a),
       // guardada no formato interno do app (só o que difere do padrão)
       config_app: Object.fromEntries(Object.entries({ ...CFG_PADRAO, ...configDaResposta({ config_app: {
-        regularizacao: { ativa: true, roteiro: ROTEIRO_PADRAO, link: 'https://negociacao.cartaodetodos.com.br' },
+        regularizacao: { ativa: true, roteiro: ROTEIRO_PADRAO, link: 'https://negociacao.cartaodetodos.com.br', adimplencia_whatsapp: '551151044859', adimplencia_texto: 'Olá! Quero regularizar a mensalidade do Cartão de TODOS. Matrícula <matrícula>.',
+          pix: { nome: 'CARTAO DE TODOS', cidade: 'SAO PAULO', chaves: { "M'Boi Mirim": '24579399000175', Parelheiros: '47863648000155' } }, comprovante: { parte_max: 45000, partes_max: 8 } },
         retorno: { lembrete_min: 60, raio_km: 2 },
-      } }) }).filter(([k, v]) => CFG_PADRAO[k] !== v)),
+      } }) }).filter(([k, v]) => JSON.stringify(CFG_PADRAO[k]) !== JSON.stringify(v))),
       // 15.7: retornos_hoje do sync (os retornos de visita de hoje da carteira, sem confirmação)
       retornos_hoje: carteira.filter((l) => l.voltar_tipo === 'visita' && l.voltar_em && l.voltar_em.slice(0, 10) === em(0, 0).slice(0, 10))
         .map((l) => ({ lead_id: l.lead_id, nome: l.nome, voltar_em: l.voltar_em, voltar_tipo: l.voltar_tipo, endereco: l.endereco, lat: l.lat, lng: l.lng, confirmado_em: '' })),
@@ -199,7 +200,8 @@ export async function montarPortasDemo(indice = null) {
         else p.alvo = true;
       } else if (st === 'migrado') p.fora = 'Migrado';
       // v0.7 (15.2): 1 em cada 4 filiados com mensalidade em atraso (mostra o Oferecer regularização)
-      if (st === 'filiado' && k % 4 === 1) { p.atraso = true; p.fin = 'Mensalidade em atraso'; const d = new Date(hoje); d.setMonth(d.getMonth() - 1 - (k % 3)); d.setDate(10); p.atraso_desde = diaTxt(d); }
+      if (st === 'filiado' && k % 4 === 1) { p.atraso = true; p.fin = 'Mensalidade em atraso'; const d = new Date(hoje); d.setMonth(d.getMonth() - 1 - (k % 3)); d.setDate(10); p.atraso_desde = diaTxt(d); p.forma_pag = k % 8 === 1 ? 'Boleto' : 'Cartão de Crédito'; } // 15.8: forma_pag do BI
+      p.u = "M'Boi Mirim"; // 15.8: a chave PIX sai da unidade da residência
       daRua.push(p);
     }
     geradas.push({ rua, daRua, alvos: daRua.filter((p) => p.alvo) });

@@ -19,7 +19,8 @@ import {
   UIP, telaPortas, telaPorta, htmlListaPortas, montarMapaPortas, desenharPortasNoMapa, soltarMapaPortas, htmlFolhaBater,
   UIR, telaRuasDia, htmlListaRuasDia, montarMapaRuasDia, desenharRuasDiaNoMapa, soltarMapaRuasDia, REG, htmlTelaCliente,
 } from './portas-tela.js';
-import { novaRegularizacao, htmlFolhaRegularizar, htmlIdeiaRoteiro, montarEventoRegularizacao } from './regularizacao.js';
+import { novaRegularizacao, htmlFolhaRegularizar, htmlIdeiaRoteiro, montarEventoRegularizacao, PEDE_FOTO } from './regularizacao.js';
+import { reduzirImagem, guardarComprovante, novoComprovanteId, comprovantesNaFila, ligarComprovantes, quandoComprovanteEnviado, enviarComprovantes, SITUACAO, textoSituacao } from './comprovante.js';
 import { RET, proximoRetornoVisita, situacaoRetorno, chaveRetorno, avisoRegiao, linkRota, horaH } from './retorno.js';
 import { ordemDeVisita, pontosDaRua } from './ordem.js';
 import { ruaDoItem, posicaoCasa, carregarRuas } from './ruas.js';
@@ -1021,40 +1022,66 @@ function folhaBater(alvo) {
 
 // ---------- v0.7.1 (contrato 15.2 + 15.2a): Regularizar mensalidade + Ideia de roteiro (opcional) ----------
 const nomeVendedorRoteiro = () => (DEMO ? 'Rafael' : ((E.sessao && E.sessao.vendedor && E.sessao.vendedor.nome) || ''));
-/** Folha direta: QR do link oficial, necessidade opcional (recolhida) e os 5 resultados. */
+/** 15.8: abas de canal com QR grande, necessidade opcional (recolhida), 7 resultados e a foto obrigatória do pagamento. */
 function folhaRegularizar(p, inicial = {}) {
   const st = { ...novaRegularizacao(), ...inicial };
   renovarGpsPortas();
   let vendoRoteiro = false;
-  const pintar = (f) => {
-    f.querySelector('#rel-corpo').innerHTML = vendoRoteiro ? htmlIdeiaRoteiro(p, E.cfg, { vendedor: nomeVendedorRoteiro() }) : htmlFolhaRegularizar(p, E.cfg, st);
-    f.scrollTop = 0;
+  const unidadeVendedor = (E.sessao && E.sessao.vendedor && E.sessao.vendedor.unidade) || '';
+  const pintar = (f, topo = true) => {
+    f.querySelector('#rel-corpo').innerHTML = vendoRoteiro ? htmlIdeiaRoteiro(p, E.cfg, { vendedor: nomeVendedorRoteiro() }) : htmlFolhaRegularizar(p, E.cfg, st, { unidadeVendedor });
+    if (topo) f.scrollTop = 0;
+  };
+  const gravar = async (f, resultado) => {
+    const gps = gpsPortas && gpsPortas.lat != null ? { lat: gpsPortas.lat, lng: gpsPortas.lng } : null;
+    const comprovante_id = PEDE_FOTO[resultado] && st.foto ? novoComprovanteId() : '';
+    const r = montarEventoRegularizacao(p, resultado, { obs: st.obs, gps, necessidade_tipo: st.necessidade_tipo, necessidade: st.necessidade, canal: st.canal, comprovante_id });
+    if (r.erro) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(r.erro)}</div>`; return false; }
+    const ev = await registrar('regularizacao', r.campos);
+    if (comprovante_id) {
+      await guardarComprovante({ comprovante_id, evento_id: ev.evento_id, matricula: p.m, mime: st.foto.mime, partes: st.foto.partes });
+      SITUACAO.set(String(p.m), 'fila');
+    }
+    REG.set(String(p.m), resultado);
+    fecharFolha();
+    toast(`Regularização registrada · ${RESULTADOS_REG[resultado]}${comprovante_id ? ' · Comprovante na fila' : ''}`, 'circle-check');
+    desenhar(false);
+    if (comprovante_id && DEMO) setTimeout(() => enviarComprovantes(), 2500); // demonstração: "sai" sem servidor
+    return true;
   };
   abrirFolha('folha-regularizar', '<div id="rel-corpo"></div>', (f) => {
     pintar(f);
     let gravando = false;
     f.addEventListener('input', (e) => { if (e.target.id === 'rel-nec') st.necessidade = e.target.value; if (e.target.id === 'reg-obs') st.obs = e.target.value; });
     f.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('rel-nec')) st.nec_aberto = e.target.open; }, true);
+    f.addEventListener('change', async (e) => {
+      if (!['reg-foto-cam', 'reg-foto-gal'].includes(e.target.id)) return;
+      const arq = e.target.files && e.target.files[0]; if (!arq) return;
+      f.querySelector('#f-erro').innerHTML = '<div class="ajuda">Preparando a foto…</div>';
+      try { st.foto = await reduzirImagem(arq); pintar(f, false); } catch (err) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(err.message || 'Não foi possível usar esta foto.')}</div>`; }
+    });
     f.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-acao]'); if (!b || b.disabled) return;
       const a = b.dataset.acao;
       if (a === 'rel-roteiro') { vendoRoteiro = true; pintar(f); return; }
       if (a === 'rot-fechar') { vendoRoteiro = false; pintar(f); return; } // volta ao código, sem perder o que foi marcado
+      if (a === 'reg-canal') { st.canal = b.dataset.v; pintar(f, false); return; }
+      if (a === 'reg-copiar') {
+        try { await navigator.clipboard.writeText(b.dataset.v); toast('Chave PIX copiada', 'copy'); } catch (_) { toast(`Chave PIX: ${b.dataset.v}`, 'copy'); }
+        return;
+      }
       if (a === 'rel-tipo') {
         st.necessidade_tipo = st.necessidade_tipo === b.dataset.v ? '' : b.dataset.v;
         f.querySelectorAll('[data-acao="rel-tipo"]').forEach((c) => { const on = c.dataset.v === st.necessidade_tipo; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
         return;
       }
-      if (a !== 'reg-res' || gravando) return;
-      const gps = gpsPortas && gpsPortas.lat != null ? { lat: gpsPortas.lat, lng: gpsPortas.lng } : null;
-      const r = montarEventoRegularizacao(p, b.dataset.v, { obs: st.obs, gps, necessidade_tipo: st.necessidade_tipo, necessidade: st.necessidade });
-      if (r.erro) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(r.erro)}</div>`; return; }
+      if (a === 'reg-foto-voltar') { st.pedindoFoto = ''; st.foto = null; pintar(f); return; }
+      if (gravando) return;
+      if (a === 'reg-res' && PEDE_FOTO[b.dataset.v]) { st.pedindoFoto = b.dataset.v; pintar(f); return; } // canal: pagou_pix=pix, pagou_site=site, chamou_adimplencia=whatsapp; os demais, a aba aberta (15.9, em montarEventoRegularizacao)
+      const res = a === 'reg-res' ? b.dataset.v : a === 'reg-confirmar' ? st.pedindoFoto : '';
+      if (!res) return;
       gravando = true;
-      await registrar('regularizacao', r.campos);
-      REG.set(String(p.m), b.dataset.v);
-      fecharFolha();
-      toast(`Regularização registrada · ${RESULTADOS_REG[b.dataset.v]}`, 'circle-check');
-      desenhar(false);
+      try { if (!(await gravar(f, res))) gravando = false; } catch (err) { gravando = false; f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(err.message || 'Não foi possível registrar.')}</div>`; }
     });
   });
 }
@@ -1421,6 +1448,8 @@ const acoes = {
       toast(`Ainda há ${E.fila.length} ${E.fila.length === 1 ? 'item' : 'itens'} para enviar ou corrigir. Envie antes de sair.`, 'alert-triangle');
       return;
     }
+    const comps = await comprovantesNaFila();
+    if (comps.length) { toast(`Ainda há ${comps.length} ${comps.length === 1 ? 'comprovante' : 'comprovantes'} na fila. Conecte-se à internet antes de sair.`, 'alert-triangle'); return; }
     if (!confirm('Sair deste celular? Para entrar novamente, são necessárias a senha e a conexão com a internet.')) return;
     if (await sair()) { await pararRota(); rotaEstado = null; rascunhos.anotar = rascunhos.venda = null; irPara('#entrar'); }
   },
@@ -1544,6 +1573,9 @@ async function comecar() {
     for (const c of novas) notificar({ titulo: 'Venda confirmada no CTN', texto: c.nome || '', id: `conf-${c.lead_id}` });
     toast(novas.length === 1 ? `Venda confirmada no CTN: ${novas[0].nome}` : `${novas.length} vendas confirmadas no CTN`, 'trophy');
   });
+  // 15.8: comprovantes da regularização saem sozinhos depois do evento aceito; aviso quando sai inteiro
+  quandoComprovanteEnviado(() => { toast('Comprovante enviado', 'circle-check'); desenhar(false); });
+  ligarComprovantes();
   desenhar(true);
   if (DEMO) { abrirDemo(); checarRegiao(); }
 
@@ -1603,16 +1635,31 @@ function abrirDemo() {
 
 /** Demonstração: ?abrir=bater&m=<matrícula> abre a folha da batida depois que as portas fictícias carregam. */
 let demoPortasAberta = false;
+/** Só na demonstração: uma imagem neutra no lugar da foto do comprovante (não imita comprovante de banco). */
+function fotoDemo() {
+  const cv = document.createElement('canvas'); cv.width = 600; cv.height = 800;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#E9EEE6'; c.fillRect(0, 0, 600, 800);
+  c.fillStyle = '#9FB3A6'; c.font = '600 34px system-ui, sans-serif'; c.textAlign = 'center';
+  c.fillText('Imagem de demonstração', 300, 390); c.font = '26px system-ui, sans-serif'; c.fillText('(foto do comprovante)', 300, 436);
+  const dataUrl = cv.toDataURL('image/jpeg', 0.6);
+  return { mime: 'image/jpeg', dataUrl, dados: dataUrl.split(',')[1], partes: [dataUrl.split(',')[1]], w: 600, h: 800 };
+}
 function abrirDemoPortas() {
   if (demoPortasAberta) return;
   demoPortasAberta = true;
   const q = new URLSearchParams(location.search);
   if (q.get('abrir') === 'bater') { const p = portaPorMatricula(q.get('m') || ''); if (p) folhaBater({ p }); }
-  // v0.7.1: ?abrir=regularizar|roteiro[&m=<matrícula>][&nec=1]
+  // v0.7.1/0.7.2: ?abrir=regularizar|roteiro[&m=<matrícula>][&nec=1][&canal=site|whatsapp|pix][&foto=1|2]
   if (q.get('abrir') === 'regularizar' || q.get('abrir') === 'roteiro') {
     const p = portaPorMatricula(q.get('m') || '') || memoriaPortas().portas.find((x) => x.st === 'filiado' && x.atraso);
     if (p && q.get('abrir') === 'roteiro') folhaIdeiaRoteiro(p);
-    else if (p) folhaRegularizar(p, q.get('nec') === '1' ? { nec_aberto: true, necessidade_tipo: 'exame', necessidade: 'Exame de sangue para o filho' } : {});
+    else if (p) {
+      const ini = q.get('nec') === '1' ? { nec_aberto: true, necessidade_tipo: 'exame', necessidade: 'Exame de sangue para o filho' } : {};
+      if (['site', 'whatsapp', 'pix'].includes(q.get('canal'))) ini.canal = q.get('canal');
+      if (q.get('foto')) { ini.canal = 'pix'; ini.pedindoFoto = 'pagou_pix'; if (q.get('foto') === '2') ini.foto = fotoDemo(); }
+      folhaRegularizar(p, ini);
+    }
   }
   const r = q.get('rua');
   if (r != null && ruaDaMemoria(r)) { UIP.abertas.clear(); UIP.abertas.add(Number(r)); atualizarListaPortas(); }

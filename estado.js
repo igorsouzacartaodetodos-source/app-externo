@@ -67,9 +67,12 @@ export const RELACOES = ['Vizinho', 'Parente', 'Amigo', 'Colega de trabalho', 'O
 const TEXTO_PORTA = { ninguem: 'Sem atendimento', sem_interesse: 'Sem interesse', conversou: 'Atendimento realizado', ja_filiado: 'Já filiado', nao_existe: 'Endereço inexistente' };
 /** 15.2: resultado da oferta de regularização (evento regularizacao.resultado). */
 export const RESULTADOS_REG = {
-  regularizou_na_hora: 'Regularizou na hora', vai_regularizar: 'Vai regularizar depois', titular_ausente: 'Titular ausente',
-  recusou: 'Recusou', ja_em_dia: 'Informou que já está em dia',
+  pagou_pix: 'Pagou na hora pelo PIX', pagou_site: 'Pagou no site oficial', chamou_adimplencia: 'Chamou a Adimplência no WhatsApp', // 15.8
+  vai_regularizar: 'Vai regularizar depois', titular_ausente: 'Titular ausente', recusou: 'Recusou', ja_em_dia: 'Informou que já está em dia',
+  regularizou_na_hora: 'Regularizou na hora', // 15.2 (antigo, ainda aceito pelo servidor; o app não oferece mais)
 };
+/** 15.8: canal de pagamento (o QR que estava aberto). */
+export const CANAIS_REG = { site: 'Site oficial', whatsapp: 'WhatsApp da Adimplência', pix: 'PIX da unidade' };
 const TEXTO_REG = RESULTADOS_REG;
 const TEXTO_RECUSA = {
   telefone_invalido: 'Telefone inválido',
@@ -88,6 +91,7 @@ const TEXTO_RECUSA = {
   regularizacao_inativa: 'A regularização ainda não está liberada. Fale com o líder.',
   matricula_obrigatoria: 'Falta a matrícula da residência',
   agenda_incompleta: 'Este lead não tem retorno agendado para confirmar.',
+  comprovante_obrigatorio: 'Anexe a foto do comprovante para registrar o pagamento.', // 15.9 (o servidor manda o texto exato)
 };
 export const textoRecusa = (m) => TEXTO_RECUSA[m] || (m ? String(m).replace(/_/g, ' ') : 'Recusado pelo servidor');
 
@@ -129,7 +133,12 @@ export async function iniciar({ demo = false, dadosDemo = null, db = null, chama
 
 // ---------- v0.7: configuração do app (contrato 15.2 e 15.4) ----------
 /** Padrões do contrato: regularização desligada até o Igor aprovar o roteiro; lembrete 60 min; raio 2 km. */
-export const CFG_PADRAO = { regularizacao_ativa: false, regularizacao_roteiro: '', regularizacao_link: 'https://negociacao.cartaodetodos.com.br', retorno_lembrete_min: 60, retorno_raio_km: 2 };
+export const CFG_PADRAO = {
+  regularizacao_ativa: false, regularizacao_roteiro: '', regularizacao_link: 'https://negociacao.cartaodetodos.com.br', retorno_lembrete_min: 60, retorno_raio_km: 2,
+  // 15.8: padrões do contrato (a CONFIG do servidor manda os valores em uso)
+  adimplencia_whatsapp: '551151044859', adimplencia_texto: 'Olá! Quero regularizar a mensalidade do Cartão de TODOS. Matrícula <matrícula>.',
+  pix_nome: 'CARTAO DE TODOS', pix_cidade: 'SAO PAULO', pix_chaves: { "M'Boi Mirim": '24579399000175', Parelheiros: '47863648000155' },
+};
 const simNao = (v) => (typeof v === 'boolean' ? v : /^(sim|s|true|1)$/i.test(String(v == null ? '' : v).trim()));
 /**
  * Lê a configuração do app numa resposta do login/sync. Aceita os nomes da CONFIG (REGULARIZACAO_ATIVA…) ou em
@@ -151,6 +160,22 @@ export function configDaResposta(resp) {
   if (ro !== undefined) o.regularizacao_roteiro = (ro && typeof ro === 'object' ? JSON.stringify(ro) : String(ro || '')).slice(0, 4000);
   const li = rg.link !== undefined ? rg.link : pega('REGULARIZACAO_LINK', 'regularizacao_link');
   if (li !== undefined && /^https:\/\/[^\s]+$/i.test(String(li).trim())) o.regularizacao_link = String(li).trim();
+  // 15.8: WhatsApp da Adimplência e chaves PIX das unidades (só números; aninhado em config_app.regularizacao ou CONFIG)
+  const digitos = (v, min, max) => { const d = String(v == null ? '' : v).replace(/\D/g, ''); return d.length >= min && d.length <= max ? d : undefined; };
+  const ad = digitos(rg.adimplencia_whatsapp ?? rg.whatsapp ?? pega('ADIMPLENCIA_WHATSAPP', 'adimplencia_whatsapp'), 12, 13);
+  if (ad) o.adimplencia_whatsapp = ad;
+  const tx = rg.adimplencia_texto ?? pega('ADIMPLENCIA_TEXTO', 'adimplencia_texto');
+  if (typeof tx === 'string' && tx.trim() && /<matr[ií]cula>/i.test(tx)) o.adimplencia_texto = tx.trim().slice(0, 300);
+  // 15.9: pix = {nome, cidade, chaves:{"M'Boi Mirim": cnpj, "Parelheiros": cnpj}}; reserva: as chaves soltas da CONFIG
+  const pix = rg.pix && typeof rg.pix === 'object' ? rg.pix : {};
+  const cnpj = (v) => { const d = String(v == null ? '' : v).replace(/\D/g, ''); return d.length >= 12 && d.length <= 14 ? d.padStart(14, '0') : undefined; };
+  const chaves = {};
+  if (pix.chaves && typeof pix.chaves === 'object') for (const [u, v] of Object.entries(pix.chaves)) { const c = cnpj(v); if (c && String(u).trim()) chaves[String(u).trim()] = c; }
+  const pm = cnpj(pega('PIX_CHAVE_MBOI', 'pix_chave_mboi')); if (pm && !Object.keys(chaves).some((u) => /boi/i.test(u))) chaves["M'Boi Mirim"] = pm;
+  const pp = cnpj(pega('PIX_CHAVE_PARELHEIROS', 'pix_chave_parelheiros')); if (pp && !Object.keys(chaves).some((u) => /parelheiros/i.test(u))) chaves.Parelheiros = pp;
+  if (Object.keys(chaves).length) o.pix_chaves = chaves;
+  if (typeof pix.nome === 'string' && pix.nome.trim()) o.pix_nome = pix.nome.trim().slice(0, 25);
+  if (typeof pix.cidade === 'string' && pix.cidade.trim()) o.pix_cidade = pix.cidade.trim().slice(0, 15);
   const lm = Number(rt.lembrete_min ?? pega('RETORNO_LEMBRETE_MIN', 'retorno_lembrete_min'));
   if (Number.isFinite(lm) && lm > 0 && lm <= 600) o.retorno_lembrete_min = lm;
   const rk = Number(String(rt.raio_km ?? pega('RETORNO_RAIO_KM', 'retorno_raio_km') ?? '').replace(',', '.'));
@@ -162,7 +187,7 @@ async function guardarConfig(o) {
   const novo = { ...E.cfg, ...o };
   if (JSON.stringify(novo) === JSON.stringify(E.cfg)) return;
   E.cfg = novo;
-  if (E.db) await E.db.set('config_app', Object.fromEntries(Object.entries(novo).filter(([k, v]) => CFG_PADRAO[k] !== v)));
+  if (E.db) await E.db.set('config_app', Object.fromEntries(Object.entries(novo).filter(([k, v]) => JSON.stringify(CFG_PADRAO[k]) !== JSON.stringify(v))));
 }
 /** 15.2a: a "Visita de relacionamento" só aparece com REGULARIZACAO_ATIVA = sim (roteiro vazio = o texto padrão da 15.2a). */
 export const regularizacaoAtiva = () => !!E.cfg.regularizacao_ativa;
@@ -563,6 +588,7 @@ async function entrarLiderDeNovo(chave, senha) {
 /** Sair só com a fila vazia (nada pode ficar sem enviar). */
 export async function sair() {
   if (E.fila.length) return false;
+  if (((await E.db.get('comprovantes')) || []).length) return false; // 15.8: foto de comprovante ainda não enviada
   // I13: o Sair apaga também a sessão de líder guardada neste aparelho (líder que entrou para ajudar e esqueceu).
   await E.db.limparConta(['aparelho_id', 'ultima_chave']);
   recentes.clear();

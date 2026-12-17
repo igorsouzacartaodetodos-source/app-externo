@@ -3,7 +3,8 @@
 import { ic } from './icones.js';
 import { esc, data, hora, mesmoDia, telefoneBonito, quandoHistorico, soDigitos } from './util.js';
 import { E, linkCadastro, ruasDoDia, regularizacaoAtiva, RESULTADOS_REG } from './estado.js';
-import { botaoRoteiro } from './regularizacao.js';
+import { botaoRoteiro, temRoteiro } from './regularizacao.js';
+import { SITUACAO, textoSituacao } from './comprovante.js';
 import { textoDistancia } from './ordem.js';
 import {
   memoriaPortas, temPortas, portaPorMatricula, ruaDaMemoria, categoria, motivoNaoVisitar, batida, resumoPortas,
@@ -266,9 +267,10 @@ ${rodapeDemo()}</main>${tabbar(aba)}`;
 function htmlRegularizacao(p) {
   if (!(p.st === 'filiado' && p.atraso && regularizacaoAtiva())) return '';
   const feito = REG.get(String(p.m));
-  return `<div class="reg-bloco">${feito ? `<div class="reg-feito">${ic('circle-check')} Regularização registrada hoje: <b>${esc(RESULTADOS_REG[feito] || feito)}</b></div>` : ''}
+  const comp = textoSituacao(SITUACAO.get(String(p.m)));
+  return `<div class="reg-bloco">${feito ? `<div class="reg-feito">${ic('circle-check')} Regularização registrada hoje: <b>${esc(RESULTADOS_REG[feito] || feito)}</b>${comp ? ` · <span class="reg-comp ${SITUACAO.get(String(p.m)) === 'fila' ? 'na-fila' : ''}">${esc(comp)}</span>` : ''}</div>` : ''}
 <button type="button" class="btn b-dark" style="margin-top:10px" data-acao="regularizar" data-m="${esc(p.m)}">${ic('qrcode')} Regularizar mensalidade</button>
-<div class="reg-apoio reg-apoio-ficha">${botaoRoteiro(p.m)}</div></div>`;
+${temRoteiro(E.cfg) ? `<div class="reg-apoio reg-apoio-ficha">${botaoRoteiro(p.m)}</div>` : ''}</div>`;
 }
 /** 15.6 (só na demonstração, para o Igor avaliar): uma linha recolhida com a clínica e o botão Mostrar ao cliente. */
 function htmlArgumentos() {
