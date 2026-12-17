@@ -10,6 +10,8 @@ import {
   configurarMapa, htmlMapa, montarMapa, pararMapa, atualizarMapa, carregar as carregarMapa, selecionarMapa, trocarDataMapa,
   preselecionarMapa, limparMapa,
 } from './mapa.js';
+import { criarGuardado, guardavel, horaDoDado, htmlSelo } from './guardado.js';
+import { VERSAO } from './config.js';
 import { configurarMapeamento, htmlMapeamento, montarMapeamento, atualizarMapeamento, pararMapeamento, limparMapeamento, abrirDemoMapeamento } from './mapeamento.js';
 
 const L = {
@@ -85,10 +87,25 @@ const tagTemp = (t) => { const [x, c] = TEMP[t] || [t || '—', 't-n']; return `
 // ---------- API ----------
 async function api(acao, dados = {}) {
   const corpo = acao === 'lider_login' ? dados : { token: L.sessao && L.sessao.token, ...dados };
-  const r = L.demo ? await (await import('./lider-demo.js')).responderDemo(acao, corpo) : await chamar(acao, corpo, { timeoutMs: 45000 });
+  const dono = chaveLider();
+  let r;
+  if (L.demo) {
+    if (DEMO_LENTO && acao !== 'lider_login') await new Promise((ok) => setTimeout(ok, 1500)); // ?lento=1: ver o "Atualizando…"
+    r = await (await import('./lider-demo.js')).responderDemo(acao, corpo);
+  } else r = await chamar(acao, corpo, { timeoutMs: 45000 });
   if (!r.ok && codigoErro(r) === 'token_expirado') await sairLider('Sua sessão de líder expirou. Entre novamente.');
+  // 17.2: a última resposta ok de cada leitura fica no aparelho (sem CPF completo); só se o líder ainda é o mesmo
+  if (r.ok && dono && dono === chaveLider() && guardavel(acao, dados)) await G().gravar(dono, acao, dados, r);
   return r;
 }
+const DEMO_LENTO = typeof location !== 'undefined' && /[?&]lento=1\b/.test(location.search || '');
+const chaveLider = () => String((L.sessao && L.sessao.lider && L.sessao.lider.chave) || '').toUpperCase();
+let _guardado = null;
+const G = () => (_guardado ||= criarGuardado(L.db));
+/** 17.2: a resposta guardada desta leitura (ou null). */
+async function lerGuardado(acao, dados = {}) { return G().ler(chaveLider(), acao, dados); }
+/** Selo do topo de uma tela do líder (estado com atualizando / em / semRede). */
+function selo(st) { return htmlSelo({ atualizando: st.atualizando, em: st.em, semRede: st.semRede }, 'data-l="atualizar"'); }
 const textoErro = (r) => {
   const c = codigoErro(r);
   if (c === 'sem_rede') return 'Sem internet. O sistema do líder precisa de sinal.';
@@ -100,9 +117,11 @@ const textoErro = (r) => {
 export async function iniciarLider({ db, demo }) {
   L.db = db;
   L.demo = demo;
-  configurarMapeamento({ api, janela, toast, textoErro, vendedores: () => L.vendedores, sessao: () => L.sessao, demo });
+  _guardado = null;
+  configurarMapeamento({ api, lerGuardado, janela, toast, textoErro, vendedores: () => L.vendedores, sessao: () => L.sessao, demo });
   configurarMapa({
     api,
+    lerGuardado,
     // null = a sessão saiu (a tela já mudou); senão o texto do erro
     tratarErro: (r) => { const c = codigoErro(r); if (c === 'token_expirado') return null; if (c === 'negado') { sairLider(textoErro(r)); return null; } return textoErro(r); },
   });
@@ -120,11 +139,14 @@ export async function iniciarLider({ db, demo }) {
   else L.sessao = (await db.get('sessao_lider')) || null;
 }
 
-async function sairLider(motivo = '') {
+async function sairLider(motivo = '', { apagarGuardado = false } = {}) {
+  // 17.2: o Sair apaga o guardado do líder; sessão vencida guarda (o mesmo líder entra de novo; outro líder apaga no login)
+  if (apagarGuardado) await G().apagarTudo();
   L.sessao = null;
   L.erroEntrar = motivo;
   L.vendedores = [];
   L.hoje.r = L.equipe.r = L.vend.r = L.mes.r = null; L.leads.lista = L.atencao.lista = null; L.leads.sel = L.atencao.sel = null;
+  for (const st of [L.hoje, L.equipe, L.leads, L.atencao, L.vend, L.mes]) Object.assign(st, { chaveDados: '', em: null, semRede: false, atualizando: false, pedido: (st.pedido || 0) + 1 });
   limparMapa(); limparMapeamento();
   if (L.db && !L.demo) await L.db.del('sessao_lider');
   if (location.hash !== '#lider') location.hash = '#lider'; else desenharLider(L.tela, '', true);
@@ -139,7 +161,7 @@ function casca(aba, corpo) {
 ${s.vende ? `<button type="button" class="ni ni-mais" data-l="lancar">${ic('plus')}Adicionar lead · Registrar venda</button>` : ''}
 ${ABAS.map(([id, icone, txt]) => `<a class="ni ${aba === id ? 'on' : ''}" href="#lider/${id}" ${aba === id ? 'aria-current="page"' : ''}>${ic(icone)}${txt}${id === 'atencao' && ab ? `<em aria-label="${ab} abertos">${ab}</em>` : ''}${id === 'mapeamento' ? '<span class="novo">novo</span>' : ''}</a>`).join('')}
 ${s.vende ? `<button type="button" class="ni" data-l="minha-carteira">${ic('address-book')}Minha carteira</button>` : ''}
-<div class="me"><div class="a" aria-hidden="true">${esc(iniciais(s.nome || s.chave))}</div><div class="txt"><div style="font-weight:700;font-size:14px">${esc(s.nome || s.chave || '')}</div><div style="font-size:12px;color:#B9D3C4">${esc(s.unidade || '')}${L.demo ? ' · demo' : ''}</div></div><button type="button" data-l="sair" aria-label="Sair do sistema do líder">${ic('logout')}</button></div>
+<div class="me"><div class="a" aria-hidden="true">${esc(iniciais(s.nome || s.chave))}</div><div class="txt"><div style="font-weight:700;font-size:14px">${esc(s.nome || s.chave || '')}</div><div style="font-size:12px;color:#B9D3C4">${esc(s.unidade || '')}${L.demo ? ' · demo' : ''}</div><div class="ver-l">versão ${esc(VERSAO)}</div></div><button type="button" data-l="sair" aria-label="Sair do sistema do líder">${ic('logout')}</button></div>
 </nav>
 <main class="main">${corpo}${L.demo ? '<div class="note" style="text-align:center;margin-top:16px">Demonstração · dados fictícios</div>' : ''}</main></div>`;
 }
@@ -170,7 +192,7 @@ const ROTULO_PER = { dia: 'do dia', semana: 'da semana', mes: 'do mês' };
 function telaHoje() {
   const st = L.hoje;
   const d = data(st.data) || new Date();
-  const topo = `<div class="top"><div><h1>Hoje</h1><div class="sub">${esc(diaLongo(d))}${st.r ? ` · ${esc(periodoTxt(st.r.periodo))}` : ''}</div></div>
+  const topo = `<div class="top"><div><h1>Hoje</h1><div class="sub">${esc(diaLongo(d))}${st.r ? ` · ${esc(periodoTxt(st.r.periodo))}` : ''}</div>${selo(st)}</div>
 <div class="row"><div class="seg2" role="group" aria-label="Período">${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês']].map(([k, t]) => `<button type="button" data-l="periodo" data-v="${k}" aria-pressed="${st.periodo === k}">${t}</button>`).join('')}</div>
 <label class="chip-l">${ic('calendar')}<span class="sr">Data</span><input type="date" id="l-data-hoje" value="${esc(st.data)}"></label></div></div>`;
   if (!st.r) return topo + (estadoCarga(st, 'recarregar') || carregando);
@@ -228,7 +250,7 @@ function periodoTxt(p) { return p ? (p.inicio === p.fim ? `dia ${dataBR(p.inicio
 // ---------- Equipe ----------
 function telaEquipe() {
   const st = L.equipe;
-  const topo = `<div class="top"><div><h1>Equipe</h1><div class="sub">${st.r ? `Semana ${esc(periodoTxt(st.r.periodo))}` : 'Semana'} · comparativo visível só para o líder e a gestão</div></div>
+  const topo = `<div class="top"><div><h1>Equipe</h1><div class="sub">${st.r ? `Semana ${esc(periodoTxt(st.r.periodo))}` : 'Semana'} · comparativo visível só para o líder e a gestão</div>${selo(st)}</div>
 <label class="chip-l">${ic('calendar')}<span class="sr">Semana da data</span><input type="date" id="l-data-equipe" value="${esc(st.data)}"></label></div>`;
   if (!st.r) return topo + (estadoCarga(st, 'recarregar') || carregando);
   const e = st.r.equipe || {}; const vs = st.r.vendedores || [];
@@ -272,7 +294,7 @@ function telaLeads() {
 <label class="campo"><span class="sr">Vendedor</span><select id="l-f-vend">${opV.map(([k, t]) => `<option value="${esc(k)}" ${st.vendedor === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
 <label class="campo"><span class="sr">Status</span><select id="l-f-status">${opS.map(([k, t]) => `<option value="${esc(k)}" ${st.status === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
 <button class="btn b-dark" type="submit">${ic('search')} Buscar</button></form>`;
-  const topo = `<div class="top"><div><h1>Leads</h1><div class="sub">Ficha com CPF completo: só o líder vê</div></div></div>`;
+  const topo = `<div class="top"><div><h1>Leads</h1><div class="sub">Ficha com CPF completo: só o líder vê</div>${selo(st)}</div></div>`;
   if (!st.lista) return topo + filtros + (estadoCarga(st, 'recarregar') || carregando);
   const lista = st.lista;
   const contagem = {};
@@ -305,7 +327,7 @@ function fichaLead(l) {
 <button type="button" class="btn b-out" data-l="fechar-ficha" aria-label="Fechar ficha" style="padding:0 10px">${ic('x')}</button></div>
 <div class="row" style="margin:10px 0 12px;gap:6px">${tagStatus(l.status)}${tagTemp(l.temperatura)}${l.tipo_venda === 'migracao' ? '<span class="tag t-f">migração</span>' : ''}${l.origem === 'porta' ? `<span class="tag t-m">residência do CTN${l.matricula_ctn ? ` · ${esc(l.matricula_ctn)}` : ''}</span>` : l.origem === 'indicacao' ? '<span class="tag t-f">indicação</span>' : ''}${l.autorizou_contato ? '<span class="tag t-g">autorizou contato</span>' : '<span class="tag t-n">não autorizou</span>'}</div>
 <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-${caixa('Telefone', esc(telefoneBonito(l.telefone)))}${caixa('CPF (só líder)', cpfTxt ? esc(cpfTxt) : '<span style="color:#5E6F65;font-weight:500">não registrado</span>', cpfTxt ? 'class="cpf"' : '')}
+${caixa('Telefone', esc(telefoneBonito(l.telefone)))}${caixa('CPF (só líder)', cpfTxt ? esc(cpfTxt) : `<span style="color:#5E6F65;font-weight:500">${l._cpf_pela_rede ? 'buscando no servidor…' : 'não registrado'}</span>`, cpfTxt ? 'class="cpf"' : '')}
 ${caixa('Vendedor', esc(`${nomeVend(l.vendedor, l.vendedor_nome)} · ${l.vendedor}`))}${caixa('Canal', esc(l.canal || '—'))}
 ${caixa('Vida útil', esc(vida))}${caixa('Retorno', esc(l.voltar_em ? `${quandoL(l.voltar_em)} · ${l.voltar_tipo || ''}` : '—'))}
 ${caixa('Registrado em', esc(quandoL(l.criado_em)))}${caixa('Último contato', esc(quandoL(l.ultimo_contato_em)))}
@@ -325,7 +347,7 @@ function telaAtencao() {
   const lista = st.lista || [];
   const abertos = lista.filter((a) => a.status === 'aberto');
   const alta = abertos.filter((a) => a.gravidade === 'alta').length;
-  const topo = `<div class="top"><div><h1>Atenção</h1><div class="sub">${esc(diaLongo(new Date()))} · só o líder vê; o vendedor nunca vê estes alertas</div></div>
+  const topo = `<div class="top"><div><h1>Atenção</h1><div class="sub">${esc(diaLongo(new Date()))} · só o líder vê; o vendedor nunca vê estes alertas</div>${selo(st)}</div>
 <div class="row">${st.lista && st.status !== 'resolvido' ? `<span class="tag t-q" style="padding:7px 12px;font-size:12.5px">${alta} alta</span><span class="tag t-m" style="padding:7px 12px;font-size:12.5px">${abertos.length - alta} média</span>` : ''}
 <div class="seg2" role="group" aria-label="Quais alertas">${[['aberto', 'Abertos'], ['resolvido', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<button type="button" data-l="alertas-status" data-v="${k}" aria-pressed="${st.status === k}">${t}</button>`).join('')}</div></div></div>`;
   if (!st.lista) return topo + (estadoCarga(st, 'recarregar') || carregando);
@@ -356,7 +378,7 @@ ${a.status === 'aberto' ? `<label class="lbl" for="l-nota" style="display:block;
 // ---------- Vendedores ----------
 function telaVendedores() {
   const st = L.vend;
-  const topo = `<div class="top"><div><h1>Vendedores</h1><div class="sub">Senha, aparelho e último envio · só vendedores da sua unidade</div></div></div>`;
+  const topo = `<div class="top"><div><h1>Vendedores</h1><div class="sub">Senha, aparelho e último envio · só vendedores da sua unidade</div>${selo(st)}</div></div>`;
   if (!st.r) return topo + (estadoCarga(st, 'recarregar') || carregando);
   const vs = st.r.vendedores || [];
   const ativos = vs.filter((v) => v.ativo !== false && v.ativo !== 'false').length;
@@ -411,7 +433,7 @@ function completarMes(v, per) {
 }
 function topoMes(titulo, sub) {
   const st = L.mes;
-  return `<div class="top"><div><h1>${titulo}</h1><div class="sub">${esc(nomeMes(st.mes))}${st.r && st.r.periodo ? ` · ${fmt(st.r.periodo.dias_uteis_passados)} de ${fmt(st.r.periodo.dias_uteis)} dias úteis` : ''} · ${sub}</div></div>
+  return `<div class="top"><div><h1>${titulo}</h1><div class="sub">${esc(nomeMes(st.mes))}${st.r && st.r.periodo ? ` · ${fmt(st.r.periodo.dias_uteis_passados)} de ${fmt(st.r.periodo.dias_uteis)} dias úteis` : ''} · ${sub}</div>${selo(st)}</div>
 <label class="chip-l">${ic('calendar')}<span class="sr">Mês</span><input type="month" id="l-mes" value="${esc(st.mes)}" max="${mesTxt()}"></label></div>`;
 }
 
@@ -797,100 +819,111 @@ ${rk.map((x) => `<tr><td class="esq"><b>${x.pos}º</b></td><td class="esq">${avV
 }
 
 // ---------- carregar dados ----------
-async function carregar(st, fn) {
-  st.carregando = true; st.erro = '';
+/**
+ * 17.2: carrega uma tela. pedidos = [[acao, dados], ...] (o 1º é o principal); aplicar(respostas) põe na tela.
+ * 1) a resposta guardada no aparelho aparece na hora (se a tela não está mostrando esta mesma pergunta);
+ * 2) a nova chega por trás e redesenha sem perder rolagem, filtro ou ficha aberta.
+ * Sem sinal com dado na tela: selo "Sem internet · dados de 14h32" no lugar do aviso de erro.
+ */
+async function carregar(st, pedidos, aplicar, { fresco = false, antes = null } = {}) {
+  const pedido = (st.pedido = (st.pedido || 0) + 1); // só a resposta do último pedido vale
+  const chave = JSON.stringify(pedidos);
+  st.erro = ''; st.atualizando = true; st.carregando = true;
+  if (st.chaveDados !== chave) {
+    const gs = await Promise.all(pedidos.map(([a, d]) => lerGuardado(a, d)));
+    if (pedido !== st.pedido) return null;
+    if (gs[0]) { aplicar(gs.map((g) => (g ? g.resp : { ok: false }))); st.chaveDados = chave; st.em = gs[0].em; st.semRede = false; }
+  }
   redesenhar();
-  const r = await fn();
-  st.carregando = false;
-  if (!r.ok) {
-    if (codigoErro(r) === 'negado') { await sairLider(textoErro(r)); return null; }
-    if (codigoErro(r) !== 'token_expirado') st.erro = textoErro(r);
+  if (antes) await antes();
+  if (pedido !== st.pedido) return null;
+  const rs = await Promise.all(pedidos.map(([a, d]) => api(a, fresco ? { ...d, fresco: true } : d)));
+  if (pedido !== st.pedido) return null;
+  st.atualizando = false; st.carregando = false;
+  const r = rs[0];
+  if (r.ok) {
+    aplicar(rs); st.chaveDados = chave; st.em = horaDoDado(r); st.semRede = false;
+  } else {
+    const c = codigoErro(r);
+    if (c === 'negado') { await sairLider(textoErro(r)); return null; }
+    if (c === 'token_expirado') return null;
+    if (c === 'sem_rede' && st.chaveDados === chave) st.semRede = true; // dado guardado na tela: só o selo avisa
+    else st.erro = textoErro(r);
   }
   redesenhar();
   return r.ok ? r : null;
 }
+/** Lista da equipe (filtros, transferir, conflito): do guardado na hora; da rede só se não houver nada. */
 async function garantirVendedores() {
   if (L.vendedores.length) return;
+  const g = (await lerGuardado('lider_painel', { periodo: 'dia' })) || (await lerGuardado('lider_painel', { periodo: 'dia', data: hojeTxt() }));
+  if (g && g.resp.ok) { L.vendedores = g.resp.vendedores || []; if (L.alertasAbertos == null) L.alertasAbertos = g.resp.alertas_abertos; redesenhar(); return; }
   const r = await api('lider_painel', { periodo: 'dia' });
   if (r.ok) { L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; }
 }
+const doPainel = (st) => (r) => { if (r.ok) { st.r = r; L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; } };
 
 const CARGAS = {
-  async hoje() {
+  async hoje(op = {}) {
     const st = L.hoje;
-    await carregar(st, async () => {
-      const [r, a] = await Promise.all([api('lider_painel', { periodo: st.periodo, data: st.data }), api('lider_alertas', { status: 'aberto' })]);
-      if (r.ok) { st.r = r; L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; }
-      if (a.ok) st.alertas = a.alertas || [];
-      return r.ok ? r : r;
-    });
+    await carregar(st, [['lider_painel', { periodo: st.periodo, data: st.data }], ['lider_alertas', { status: 'aberto' }]], ([r, a]) => {
+      doPainel(st)(r);
+      if (a && a.ok) st.alertas = a.alertas || [];
+    }, op);
   },
-  async equipe() {
+  async equipe(op = {}) {
     const st = L.equipe;
-    await carregar(st, async () => {
-      const r = await api('lider_painel', { periodo: 'semana', data: st.data });
-      if (r.ok) { st.r = r; L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; }
-      return r;
-    });
+    await carregar(st, [['lider_painel', { periodo: 'semana', data: st.data }]], ([r]) => doPainel(st)(r), op);
   },
-  async leads() {
+  async leads(op = {}) {
     const st = L.leads;
-    const pedido = (st.pedido = (st.pedido || 0) + 1); // M5: só a resposta do último filtro vale
-    await carregar(st, async () => {
-      await garantirVendedores();
-      const dados = { limite: 200 };
-      if (st.busca.trim()) dados.busca = st.busca.trim();
-      if (st.vendedor) dados.vendedor = st.vendedor;
-      if (st.status) dados.status = st.status;
-      const r = await api('lider_leads', dados);
-      if (pedido !== st.pedido) return { ok: true, velha: true };
+    const dados = { limite: 200 };
+    if (st.busca.trim()) dados.busca = st.busca.trim();
+    if (st.vendedor) dados.vendedor = st.vendedor;
+    if (st.status) dados.status = st.status;
+    await carregar(st, [['lider_leads', dados]], ([r]) => {
       if (r.ok) { st.lista = r.leads || []; st.total = r.total != null ? Number(r.total) : st.lista.length; }
-      return r;
-    });
+    }, { ...op, antes: garantirVendedores });
   },
-  async atencao() {
+  async atencao(op = {}) {
     const st = L.atencao;
-    await carregar(st, async () => {
-      await garantirVendedores();
-      const r = await api('lider_alertas', { status: st.status });
+    await carregar(st, [['lider_alertas', { status: st.status }]], ([r]) => {
       if (r.ok) {
         st.lista = r.alertas || [];
         if (st.status === 'aberto') L.alertasAbertos = st.lista.length;
         if (!st.lista.some((a) => a.alerta_id === st.sel)) st.sel = st.lista[0] ? st.lista[0].alerta_id : null;
       }
-      return r;
-    });
+    }, { ...op, antes: garantirVendedores });
   },
   async mapa() { await garantirVendedores(); }, // os dados do mapa: montarMapa() / carregarMapa()
   async mapeamento() { await garantirVendedores(); }, // os dados: mapeamento.js (lider_portas_*)
-  async mes() {
+  async mes(op = {}) {
     const st = L.mes;
-    const pedido = (st.pedido = (st.pedido || 0) + 1);
-    await carregar(st, async () => {
-      // 15.8: a lista das regularizações vem no painel (regularizacoes_lista) ou pelo lider_regularizacoes
-      const [r, rl] = await Promise.all([api('lider_painel', { periodo: 'mes', data: dataDoMes(st.mes) }), api('lider_regularizacoes', { mes: st.mes })]);
-      if (pedido !== st.pedido) return { ok: true, velha: true };
-      if (r.ok) { st.r = r; L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; }
-      st.regs = Array.isArray(r.regularizacoes_lista) ? r.regularizacoes_lista : rl && rl.ok && Array.isArray(rl.regularizacoes) ? rl.regularizacoes : null;
-      return r;
-    });
+    // 15.8: a lista das regularizações vem no painel (regularizacoes_lista) ou pelo lider_regularizacoes
+    await carregar(st, [['lider_painel', { periodo: 'mes', data: dataDoMes(st.mes) }], ['lider_regularizacoes', { mes: st.mes }]], ([r, rl]) => {
+      doPainel(st)(r);
+      if (r.ok) st.regs = Array.isArray(r.regularizacoes_lista) ? r.regularizacoes_lista : rl && rl.ok && Array.isArray(rl.regularizacoes) ? rl.regularizacoes : null;
+    }, op);
   },
-  async ranking() { await CARGAS.mes(); },
-  async vendedores() {
+  async ranking(op = {}) { await CARGAS.mes(op); },
+  async vendedores(op = {}) {
     const st = L.vend;
-    await carregar(st, async () => {
-      const r = await api('lider_painel', { periodo: 'dia' });
-      if (r.ok) { st.r = r; L.vendedores = r.vendedores || []; L.alertasAbertos = r.alertas_abertos; }
-      return r;
-    });
+    await carregar(st, [['lider_painel', { periodo: 'dia' }]], ([r]) => doPainel(st)(r), op);
   },
 };
+/** Depois de uma escrita ok: a tela recarrega com fresco (17.2). */
+const FRESCO = { fresco: true };
+/** Só para os testes (17.2): estado, cargas e o Sair do líder. */
+export const _testeLider = { L, CARGAS, sair: () => sairLider('', { apagarGuardado: true }), selo };
 
 // ---------- desenhar ----------
 function redesenhar() {
   const t = L.tela;
   if (!t || t.dataset.tela !== 'lider') return;
-  const foco = document.activeElement && document.activeElement.id;
+  const ativo = document.activeElement;
+  const foco = ativo && ativo.id;
+  // 17.2: a resposta nova redesenha por trás; o que está sendo digitado (busca) continua no campo
+  const digitando = foco && ativo.tagName === 'INPUT' && /^(text|search)$/.test(ativo.type) ? { v: ativo.value, p: ativo.selectionStart } : null;
   const rol = window.scrollY;
   if (!L.sessao) { t.innerHTML = telaEntrarLider(); return; }
   // Mapa: não recria a tela (perderia o zoom e o Leaflet); só atualiza o painel e as camadas.
@@ -907,7 +940,13 @@ function redesenhar() {
     });
   }
   window.scrollTo(0, rol);
-  if (foco) { const el = document.getElementById(foco); if (el) el.focus({ preventScroll: true }); }
+  if (foco) {
+    const el = document.getElementById(foco);
+    if (el) {
+      if (digitando && el.tagName === 'INPUT') { el.value = digitando.v; try { if (digitando.p != null) el.setSelectionRange(digitando.p, digitando.p); } catch (_) { /* type=search */ } }
+      el.focus({ preventScroll: true });
+    }
+  }
 }
 
 /** Chamado pelo app.js quando a rota é #lider ou #lider/<aba>. */
@@ -990,13 +1029,14 @@ const ACOES = {
     if (ehLider() && EV.fila.length) { toast(`Ainda há ${EV.fila.length} ${EV.fila.length === 1 ? 'item' : 'itens'} da sua carteira para enviar. Envie antes de sair.`); return; }
     if (!confirm('Sair do sistema do líder neste aparelho?')) return;
     if (ehLider()) await sairCarteira();
-    await sairLider('');
+    await sairLider('', { apagarGuardado: true });
   },
   async 'minha-carteira'() { await abrirCarteira('#carteira'); },
   async lancar() { await abrirCarteira('#mais'); },
   'mapa-sel'(b) { selecionarMapa(b.dataset.id); },
-  'mapa-recarregar'() { carregarMapa(); },
+  'mapa-recarregar'() { carregarMapa(false, FRESCO); },
   recarregar() { CARGAS[L.aba](); },
+  atualizar() { CARGAS[L.aba](FRESCO); }, // 17.2: botão Atualizar do topo (ignora o cache do servidor)
   'ver-comprovante'(b) { verComprovante(b.dataset.v, b.dataset.t); },
   periodo(b) { L.hoje.periodo = b.dataset.v; CARGAS.hoje(); },
   'alertas-status'(b) { L.atencao.status = b.dataset.v; L.atencao.sel = null; CARGAS.atencao(); },
@@ -1017,7 +1057,7 @@ const ACOES = {
     b.disabled = false;
     if (!r.ok) { L.atencao.erro = textoErro(r); redesenhar(); return; }
     toast(r.ja_resolvido ? 'Este alerta já estava resolvido' : 'Alerta resolvido');
-    CARGAS.atencao();
+    CARGAS.atencao(FRESCO);
   },
   'confirmar-venda'(b) {
     const l = leadSel(b.dataset.id); if (!l) return;
@@ -1034,7 +1074,7 @@ const ACOES = {
         if (!/^\d{4}-\d\d-\d\d$/.test(dt)) return { erro: 'Escolha a data do CTN.' };
         return { dados: { lead_id: l.lead_id, matricula: mat, data_ctn: dt }, resumo: `Confirmar a venda de <b>${esc(l.nome)}</b> (${esc(nomeVend(l.vendedor))}) com matrícula <b>${esc(mat)}</b> e data do CTN <b>${esc(dataBR(dt))}</b>? Ela passa a contar como venda.` };
       },
-      executar: (d) => api('lider_confirmar_venda', d).then((r) => { if (r.ok) CARGAS.leads(); return r; }),
+      executar: (d) => api('lider_confirmar_venda', d).then((r) => { if (r.ok) CARGAS.leads(FRESCO); return r; }),
       sucesso: (r) => (r.ja_confirmada ? 'Esta venda já estava confirmada' : 'Venda confirmada'),
     });
   },
@@ -1050,7 +1090,7 @@ const ACOES = {
         if (!para) return { erro: 'Escolha o vendedor.' };
         return { dados: { lead_id: l.lead_id, para }, resumo: `Transferir <b>${esc(l.nome)}</b> de ${esc(nomeVend(l.vendedor))} para <b>${esc(nomeVend(para))}</b>?` };
       },
-      executar: (d) => api('lider_transferir', d).then((r) => { if (r.ok) CARGAS.leads(); return r; }),
+      executar: (d) => api('lider_transferir', d).then((r) => { if (r.ok) CARGAS.leads(FRESCO); return r; }),
       sucesso: 'Lead transferido',
     });
   },
@@ -1067,7 +1107,7 @@ const ACOES = {
         if (v === '__encerrar') return { dados: { lead_id: l.lead_id, encerrar: true }, resumo: `<b>Encerrar</b> o lead ${esc(l.nome)}? Ele sai da carteira dos vendedores.` };
         return { dados: { lead_id: l.lead_id, fica_com: v }, resumo: `O lead ${esc(l.nome)} fica com <b>${esc(nomeVend(v))}</b> e a vida útil recomeça. Confirma?` };
       },
-      executar: (d) => api('lider_resolver_conflito', d).then((r) => { if (r.ok) CARGAS.leads(); return r; }),
+      executar: (d) => api('lider_resolver_conflito', d).then((r) => { if (r.ok) CARGAS.leads(FRESCO); return r; }),
       sucesso: (r) => (r.ja_resolvido ? 'Este conflito já estava resolvido' : 'Conflito resolvido'),
     });
   },
@@ -1084,7 +1124,7 @@ const ACOES = {
         if (motivo.length < 5) return { erro: 'Escreva o motivo (o vendedor vai ler).' };
         return { dados: { lead_id: l.lead_id, motivo }, resumo: `Recusar a venda lançada de <b>${esc(l.nome)}</b> (${esc(nomeVend(l.vendedor))})? O lead volta para ativo. Motivo: ${esc(motivo)}` };
       },
-      executar: (d) => api('lider_recusar_venda', d).then((r) => { if (r.ok) CARGAS.leads(); return r; }),
+      executar: (d) => api('lider_recusar_venda', d).then((r) => { if (r.ok) CARGAS.leads(FRESCO); return r; }),
       sucesso: 'Venda recusada · o lead voltou para ativo',
     });
   },
@@ -1107,7 +1147,7 @@ const ACOES = {
         if (sem) return { erro: 'Sábado e domingo não têm expediente.' };
         return { dados: { vendedor: chave, data: dt, falta, ...(obs ? { obs } : {}) }, resumo: `${falta ? 'Lançar falta' : 'Tirar a falta'} de <b>${esc(nomeVend(chave))}</b> em <b>${esc(dataBR(dt))}</b>?` };
       },
-      executar: (d) => api('lider_falta', d).then((r) => { if (r.ok) CARGAS.mes(); return r; }),
+      executar: (d) => api('lider_falta', d).then((r) => { if (r.ok) CARGAS.mes(FRESCO); return r; }),
       sucesso: (r) => (r.recusado ? 'Dia sem expediente: falta não lançada' : 'Falta registrada'),
     });
   },
@@ -1141,7 +1181,7 @@ const ACOES = {
         if (!mud.length) return { erro: 'Nada mudou.' };
         return { dados, resumo: `${esc(nomeVend(chave))}: ${mud.join(', ')}?` };
       },
-      executar: (d) => api('lider_vendedor_ajustar', d).then((r) => { if (r.ok) CARGAS.vendedores(); return r; }),
+      executar: (d) => api('lider_vendedor_ajustar', d).then((r) => { if (r.ok) CARGAS.vendedores(FRESCO); return r; }),
       sucesso: 'Vendedor ajustado',
     });
   },
@@ -1170,7 +1210,7 @@ const ACOES = {
       html: `<div class="sub">${esc(nomeVend(chave))} (${esc(chave)}) poderá entrar por um celular novo. O aparelho antigo deixa de entrar.</div>`,
       botao: 'Liberar',
       validar: () => ({ dados: { vendedor: chave }, resumo: `Liberar o aparelho de <b>${esc(nomeVend(chave))}</b>?` }),
-      executar: (d) => api('lider_liberar_aparelho', d).then((r) => { if (r.ok) CARGAS.vendedores(); return r; }),
+      executar: (d) => api('lider_liberar_aparelho', d).then((r) => { if (r.ok) CARGAS.vendedores(FRESCO); return r; }),
       sucesso: 'Aparelho liberado',
     });
   },
@@ -1256,6 +1296,7 @@ document.addEventListener('submit', async (e) => {
     const r = await api('lider_login', { lider: chave, senha });
     botao.disabled = false;
     if (!r.ok) return mostrar(textoErro(r));
+    await G().apagarTudo(chave); // 17.2: troca de líder no aparelho: o guardado de outro líder sai
     L.sessao = { token: r.token, expira_em: r.expira_em, lider: { chave, ...(r.lider || {}), vende: !!(r.lider && r.lider.vende) } };
     L.erroEntrar = '';
     // I13: celular com conta ou fila de VENDEDOR = líder entrou para ajudar: a sessão não fica guardada no aparelho

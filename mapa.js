@@ -6,16 +6,19 @@
 // As partes somam o total (regra do Igor, 09/12): rota ativa + sem sinal = expediente decorrido; motivos somam o sem sinal.
 import { ic } from './icones.js';
 import { esc, data, hora, diaLongo } from './util.js';
+import { horaDoDado, htmlSelo } from './guardado.js';
 
 const M = {
-  data: hojeTxt(), r: null, sel: '', erro: '', carregando: false,
+  data: hojeTxt(), r: null, sel: '', erro: '', carregando: false, em: null, semRede: false, // 17.2: selo
   mapa: null, grupoV: null, grupoSel: null, ajusteFeito: '', relogio: null,
 };
 let api = null;
+let lerGuardado = async () => null;
 let tratarErro = (r) => (r && r.erro && r.erro.mensagem) || 'Não foi possível concluir agora. Tente novamente.';
 
 export function configurarMapa(opcoes) {
   api = opcoes.api;
+  if (opcoes.lerGuardado) lerGuardado = opcoes.lerGuardado;
   if (opcoes.tratarErro) tratarErro = opcoes.tratarErro;
 }
 
@@ -57,8 +60,7 @@ function quandoPonto(v) {
 // ---------- HTML ----------
 export function htmlMapa() {
   const d = data(M.data) || new Date();
-  const atual = M.r && M.r.servidor_em ? ` · atualizado ${hora(data(M.r.servidor_em))}` : '';
-  return `<div class="top"><div><h1>Mapa</h1><div class="sub">${esc(diaLongo(d))} · rota desde que o app ligou${esc(atual)}${M.data === hojeTxt() ? ' · atualiza a cada 2 min' : ''}</div></div>
+  return `<div class="top"><div><h1>Mapa</h1><div class="sub">${esc(diaLongo(d))} · rota desde que o app ligou${M.data === hojeTxt() ? ' · atualiza a cada 2 min' : ''}</div>${seloMapa()}</div>
 <div class="row"><label class="chip-l">${ic('calendar')}<span class="sr">Dia</span><input type="date" id="l-data-mapa" value="${esc(M.data)}" max="${hojeTxt()}"></label>
 <button type="button" class="chip-l" data-l="mapa-recarregar">${ic('refresh')} Atualizar</button></div></div>
 <div id="mapa-erro">${M.erro ? `<div class="banner" style="background:#FDE3DF;color:#7E2214"><b>${esc(M.erro)}</b></div>` : ''}</div>
@@ -290,30 +292,40 @@ export function atualizarMapa() {
   if (p) p.innerHTML = painel();
   const er = document.getElementById('mapa-erro');
   if (er) er.innerHTML = M.erro ? `<div class="banner" style="background:#FDE3DF;color:#7E2214"><b>${esc(M.erro)}</b></div>` : '';
-  const sub = document.querySelector('.lid .top .sub');
-  if (sub && M.r && M.r.servidor_em) {
-    const d = data(M.data) || new Date();
-    sub.textContent = `${diaLongo(d)} · rota desde que o app ligou · atualizado ${hora(data(M.r.servidor_em))}${M.data === hojeTxt() ? ' · atualiza a cada 2 min' : ''}`;
-  }
+  const sl = document.getElementById('l-selo');
+  if (sl) sl.outerHTML = seloMapa();
   desenharCamadas();
 }
 
-export async function carregar(silencioso = false) {
+/** Selo do topo (17.2): o Mapa já tem o próprio botão Atualizar, então o selo vem sem botão. */
+function seloMapa() { return htmlSelo({ atualizando: M.carregando, em: M.em, semRede: M.semRede }); }
+
+/** silencioso = sem apagar o aviso; fresco = botão Atualizar (ignora o cache do servidor). */
+export async function carregar(silencioso = false, { fresco = false } = {}) {
   if (!api) return;
   M.carregando = true;
   ultimaCarga = Date.now();
-  if (!silencioso) { M.erro = ''; atualizarMapa(); }
   const pedidoData = M.data;
-  const r = await api('lider_mapa', { data: M.data });
+  // 17.2: sem nada na tela, a última resposta guardada aparece na hora
+  let mudou = !silencioso;
+  if (!M.r) {
+    const g = await lerGuardado('lider_mapa', { data: pedidoData });
+    if (g && pedidoData === M.data && !M.r) { M.r = g.resp; M.em = g.em; M.semRede = false; mudou = true; }
+  }
+  if (!silencioso) M.erro = '';
+  if (mudou) atualizarMapa();
+  else { const sl = document.getElementById('l-selo'); if (sl) sl.outerHTML = seloMapa(); } // só o selo "Atualizando…"
+  const r = await api('lider_mapa', fresco ? { data: pedidoData, fresco: true } : { data: pedidoData });
   if (pedidoData !== M.data) { M.carregando = false; return; } // trocou o dia no meio: vale a busca nova
   M.carregando = false;
   if (r && r.ok) {
-    M.r = r; M.erro = '';
+    M.r = r; M.erro = ''; M.em = horaDoDado(r); M.semRede = false;
     if (M.sel && !(r.vendedores || []).some((v) => v.chave === M.sel)) M.sel = '';
   } else {
     const t = tratarErro(r);
     if (t == null) return; // sessão saiu: o lider.js já trocou a tela
-    M.erro = t;
+    if (r && r.erro && r.erro.codigo === 'sem_rede' && M.r) M.semRede = true; // dado na tela: só o selo avisa
+    else M.erro = t;
   }
   atualizarMapa();
 }
@@ -326,7 +338,7 @@ export function selecionarMapa(chave) {
 
 export function trocarDataMapa(d) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d)) return;
-  M.data = d; M.r = null; M.ajusteFeito = ''; M.diaDeHoje = hojeTxt();
+  M.data = d; M.r = null; M.em = null; M.semRede = false; M.ajusteFeito = ''; M.diaDeHoje = hojeTxt();
   const campo = document.getElementById('l-data-mapa');
   if (campo) { campo.value = d; campo.max = hojeTxt(); }
   atualizarMapa();
@@ -337,4 +349,4 @@ export function trocarDataMapa(d) {
 export function preselecionarMapa(chave) { if (chave) M.sel = chave; }
 
 /** Ao sair do líder: esquece tudo. */
-export function limparMapa() { pararMapa(); Object.assign(M, { data: hojeTxt(), r: null, sel: '', erro: '', carregando: false }); }
+export function limparMapa() { pararMapa(); Object.assign(M, { data: hojeTxt(), r: null, sel: '', erro: '', carregando: false, em: null, semRede: false }); }

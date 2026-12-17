@@ -2,12 +2,12 @@
 // - Guarda o app no aparelho (cache com a versão no nome; ao trocar a versão, apaga os caches antigos).
 // - Chamadas à API (POST /api ou o Apps Script) vão SEMPRE pela rede: nunca entram no cache.
 // - Ao mudar qualquer arquivo do app, mudar CACHE aqui e VERSAO no config.js.
-const CACHE = 'cdt-externo-v0.8.0';
+const CACHE = 'cdt-externo-v0.8.1';
 const ARQUIVOS = [
   './', 'index.html', 'app.css', 'app.js', 'estado.js', 'telas.js', 'api.js', 'db.js', 'util.js', 'icones.js',
   'config.js', 'demo.js', 'lider.js', 'lider-demo.js', 'lider.css', 'ruas.js', 'endereco.js', 'ruas.json', 'manifest.webmanifest', 'icone.svg', 'icone-192.png', 'icone-512.png',
   // v0.5: ponte com o APK, mapa do líder e Leaflet 1.9.4 guardado no app (sem CDN)
-  'nativo.js', 'mapa.js', 'portas.js', 'portas-tela.js', 'qr.js', 'ordem.js', 'retorno.js', 'regularizacao.js', 'pix.js', 'comprovante.js', 'consultas.js',
+  'nativo.js', 'mapa.js', 'portas.js', 'portas-tela.js', 'qr.js', 'ordem.js', 'retorno.js', 'regularizacao.js', 'pix.js', 'comprovante.js', 'consultas.js', 'guardado.js',
   // v0.6 (14.11): Mapeamento do líder, Ruas do dia e o Excel feito no app
   'mapeamento.js', 'mapeamento-demo.js', 'mapeamento.css', 'xlsx.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png', 'vendor/leaflet/images/marker-icon.png',

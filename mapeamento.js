@@ -12,6 +12,7 @@ import { carregarLeaflet } from './mapa.js';
 import { gerarXlsx, baixarArquivo } from './xlsx.js';
 import { RESULTADOS_PORTA } from './portas.js';
 import { VERSAO } from './config.js';
+import { horaDoDado, htmlSelo } from './guardado.js';
 
 // ---------- cores das telas aprovadas (14.11 item 1) ----------
 const VERDE = '#2E8B57'; const EX = '#E8743B'; const OURO = '#E3A512'; const CINZA = '#A3AFA8'; const ESCURO = '#0F3D2E'; const LIMAO = '#C8F04D';
@@ -48,6 +49,7 @@ const MP = {
   verTodosBairros: false,
   resumoB: new Map(), ruasR: new Map(), listas: new Map(), fichas: new Map(), cpfs: new Map(),
   carregando: new Set(), erro: '',
+  selo: new Map(), // 17.2: unidade -> {em, semRede} do resumo por bairro
 };
 const MV = { mapa: null, el: null, idx: null, ren: null, renCalor: null, camadas: {}, baseOk: false, ultimoBbox: '', timerMove: null, osm: null };
 // v0.7 (15.3): ruas sugeridas pela análise noturna (memória da sessão do líder)
@@ -57,7 +59,7 @@ const SR = { dia: '', chaveU: '', resp: null, carregando: false, erro: '', ajust
 export function limparMapeamento() {
   pararMapeamento();
   Object.assign(MP, { modo: 'cidade', bairro: null, r: null, m: null, listaDe: null, busca: '', sug: null, sugAberta: false, erro: '', filtros: FILTROS_VAZIOS(), listaQ: '', listaBairro: '' });
-  MP.resumoB.clear(); MP.ruasR.clear(); MP.listas.clear(); MP.fichas.clear(); MP.cpfs.clear(); MP.carregando.clear();
+  MP.resumoB.clear(); MP.selo.clear(); MP.ruasR.clear(); MP.listas.clear(); MP.fichas.clear(); MP.cpfs.clear(); MP.carregando.clear();
   Object.assign(SR, { dia: '', chaveU: '', resp: null, carregando: false, erro: '' }); SR.ajustar.clear(); SR.marcadas.clear();
 }
 
@@ -129,12 +131,43 @@ async function pedir(acao, dados, chave) {
   return r;
 }
 const listaKey = (ld) => `${chaveU()}|${ld.tipo}|${ld.valor}|${JSON.stringify(filtrosServidor())}`;
-async function carregarBairros() {
+/**
+ * 17.2: o resumo por bairro (a leitura mais lenta da tela) vem do guardado na hora e a resposta nova chega por trás.
+ * fresco = botão Atualizar (ignora o cache do servidor e troca o que está na tela).
+ */
+async function carregarBairros({ fresco = false } = {}) {
   const k = chaveU();
-  if (MP.resumoB.has(k)) return MP.resumoB.get(k);
-  const r = await pedir('lider_portas_resumo', { nivel: 'bairro' }, 'bairros');
-  if (r) { MP.resumoB.set(k, r); desenharCidade(); atualizarMapeamento(); }
-  return r;
+  if (MP.resumoB.has(k) && !fresco) return MP.resumoB.get(k);
+  const dados = comUnidade({ nivel: 'bairro' });
+  if (!MP.resumoB.has(k)) {
+    const g = CTX.lerGuardado ? await CTX.lerGuardado('lider_portas_resumo', dados) : null;
+    if (g && k === chaveU() && !MP.resumoB.has(k)) {
+      MP.resumoB.set(k, g.resp); MP.selo.set(k, { em: g.em, semRede: false });
+      buscarBairros(k, dados, false); // por trás
+      return g.resp;
+    }
+  }
+  return buscarBairros(k, dados, fresco);
+}
+async function buscarBairros(k, dados, fresco) {
+  MP.carregando.add('bairros'); MP.erro = '';
+  atualizarMapeamento();
+  const r = await CTX.api('lider_portas_resumo', fresco ? { ...dados, fresco: true } : dados);
+  MP.carregando.delete('bairros');
+  if (r && r.ok) {
+    MP.resumoB.set(k, r); MP.selo.set(k, { em: horaDoDado(r), semRede: false });
+    if (k === chaveU()) desenharCidade();
+    atualizarMapeamento();
+    return r;
+  }
+  if (MP.resumoB.has(k) && r && r.erro && r.erro.codigo === 'sem_rede') MP.selo.set(k, { ...(MP.selo.get(k) || {}), semRede: true }); // dado na tela: só o selo avisa
+  else MP.erro = CTX.textoErro(r);
+  atualizarMapeamento();
+  return MP.resumoB.get(k) || null;
+}
+function seloMp() {
+  const e = MP.selo.get(chaveU()) || {};
+  return htmlSelo({ atualizando: MP.carregando.has('bairros') || SR.carregando, em: e.em, semRede: e.semRede }, 'data-mp="atualizar"');
 }
 function guardarRuas(itens) { for (const x of itens || []) MP.ruasR.set(`${chaveU()}|${x.r}`, x); }
 const ruaR = (r) => MP.ruasR.get(`${chaveU()}|${r}`) || null;
@@ -246,7 +279,7 @@ function htmlTopo() {
   }[MP.modo] || '';
   const uni = ehGestao() ? `<label class="chip-l mp-uni">${ic('map-2')}<select id="mp-unidade" aria-label="Unidade"><option value="" ${!MP.unidade ? 'selected' : ''}>As duas unidades</option><option value="MB" ${MP.unidade === 'MB' ? 'selected' : ''}>M'Boi Mirim</option><option value="PA" ${MP.unidade === 'PA' ? 'selected' : ''}>Parelheiros</option></select></label>` : '';
   const buscando = MP.modo === 'lista' && MP.busca;
-  return `<div class="top mp-top"><div><h1>Mapeamento</h1><div class="sub" id="mp-sub">${sub}</div></div>
+  return `<div class="top mp-top"><div><h1>Mapeamento</h1><div class="sub" id="mp-sub">${sub}</div>${seloMp()}</div>
 <div class="mp-ctrl">${uni}
 <form class="mp-busca ${buscando ? 'ativa' : ''}" id="mp-form-busca" role="search" autocomplete="off">${ic('search')}<input id="mp-q" type="search" placeholder="Buscar rua ou bairro" value="${esc(MP.busca)}" aria-label="Buscar rua ou bairro" aria-autocomplete="list" aria-controls="mp-sug" enterkeyhint="search">${MP.busca ? `<button type="button" class="mp-x" data-mp="limpar-busca" aria-label="Limpar a busca">${ic('x')}</button>` : ''}
 <div id="mp-sug" class="mp-sug" ${MP.sugAberta ? '' : 'hidden'}>${htmlSugestoes()}</div></form>
@@ -1093,10 +1126,20 @@ async function carregarSugestoes(forcar = false) {
   if (ehGestao() && !MP.unidade) return null; // gestão escolhe a unidade antes
   const dia = diaSugestoes();
   if (!forcar && SR.resp && SR.dia === dia && SR.chaveU === chaveU()) return SR.resp;
+  const ku = chaveU();
+  const dados = comUnidade({ dia });
   SR.carregando = true; SR.erro = '';
-  const r = await CTX.api('lider_sugestoes', comUnidade({ dia }));
+  // 17.2: sem sugestões na tela, as guardadas aparecem na hora
+  if (!(SR.resp && SR.dia === dia && SR.chaveU === ku) && CTX.lerGuardado) {
+    const g = await CTX.lerGuardado('lider_sugestoes', dados);
+    if (g && ku === chaveU()) { SR.resp = g.resp; SR.dia = dia; SR.chaveU = ku; atualizarMapeamento(); desenharSugestoes(); }
+  }
+  const r = await CTX.api('lider_sugestoes', forcar ? { ...dados, fresco: true } : dados);
   SR.carregando = false;
-  if (!r || !r.ok) { SR.erro = CTX.textoErro(r); SR.resp = null; } else { SR.resp = r; SR.dia = dia; SR.chaveU = chaveU(); }
+  if (ku !== chaveU()) { atualizarMapeamento(); return SR.resp; } // trocou a unidade no meio
+  if (!r || !r.ok) {
+    if (!(SR.resp && r && r.erro && r.erro.codigo === 'sem_rede')) { SR.erro = CTX.textoErro(r); SR.resp = null; }
+  } else { SR.resp = r; SR.dia = dia; SR.chaveU = ku; }
   atualizarMapeamento(); desenharSugestoes();
   if (MP.modo === 'sugestoes') enquadrarSugestoes(); // as ruas chegaram depois do enquadramento da abertura
   return SR.resp;
@@ -1222,6 +1265,12 @@ const ACOES = {
   'zoom-mais'() { if (MV.mapa) MV.mapa.zoomIn(1); },
   'zoom-menos'() { if (MV.mapa) MV.mapa.zoomOut(1); },
   enquadrar() { ACOES['ir-cidade'](); },
+  // 17.2: botão Atualizar do topo: resumo por bairro e sugestões com fresco (a lista aberta e a ficha ficam)
+  atualizar() {
+    if (MP.carregando.has('bairros')) return; // já está buscando
+    carregarBairros({ fresco: true }).then(() => { desenharTudo(); atualizarMapeamento(); });
+    carregarSugestoes(true);
+  },
   tentar() { MP.erro = ''; if (!bairrosAtuais().length) carregarBairros(); else if (MP.modo === 'ficha' && MP.m) abrirFicha(MP.m); else if (MP.listaDe) carregarLista(MP.listaDe).then(() => { desenharTudo(); atualizarMapeamento(); }); else atualizarMapeamento(); },
   nivel(b) {
     const v = b.dataset.v;

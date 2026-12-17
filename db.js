@@ -34,6 +34,7 @@ export function criarBancoIDB() {
     async get(chave) { return promessa((await loja('kv')).get(chave)); },
     async set(chave, valor) { return promessa((await loja('kv', 'readwrite')).put(valor, chave)); },
     async del(chave) { return promessa((await loja('kv', 'readwrite')).delete(chave)); },
+    async chaves() { return promessa((await loja('kv')).getAllKeys()); }, // v0.8.1: apagar o guardado do líder
     async filaAdd(ev) { return promessa((await loja('fila', 'readwrite')).add(ev)); },
     async filaTodos() { return promessa((await loja('fila')).getAll()); },
     async filaPut(ev) { return promessa((await loja('fila', 'readwrite')).put(ev)); },
@@ -57,6 +58,7 @@ export function criarBancoMemoria(inicial = {}, filaInicial = []) {
     async get(chave) { return copia(kv.get(chave)); },
     async set(chave, valor) { kv.set(chave, copia(valor)); },
     async del(chave) { kv.delete(chave); },
+    async chaves() { return [...kv.keys()]; },
     async filaAdd(ev) { const e = { ...copia(ev), seq: seq++ }; fila.push(e); return e.seq; },
     async filaTodos() { return copia(fila); },
     async filaPut(ev) { fila = fila.map((e) => (e.seq === ev.seq ? copia(ev) : e)); },

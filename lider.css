@@ -279,3 +279,16 @@
 .comp-corpo{margin-top:12px;text-align:center}
 .comp-img{max-width:100%;max-height:70vh;border-radius:12px}
 @media (max-width:900px){.lid .mes-reg-g{grid-template-columns:minmax(0,1fr)}}
+
+/* v0.8.1 (17.2): selo do topo ("Atualizando…" / "Atualizado às 14h32" / "Sem internet · dados de 14h32") e botão Atualizar */
+.lid .selo-l{display:flex;align-items:center;gap:6px;margin-top:4px;min-height:32px;font-size:12px;font-weight:600;color:#5E6F65;flex-wrap:nowrap;max-width:100%}
+.lid .selo-t{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lid .selo-t i{width:7px;height:7px;border-radius:50%;flex:none;background:#2E8B57}
+.lid .selo-busca .selo-t i{background:#E3A21A}
+.lid .selo-off .selo-t{color:#A8301F}.lid .selo-off .selo-t i{background:#A8301F}
+.lid .atu-l{flex:none;width:32px;height:32px;border-radius:11px;background:#fff;color:#0F3D2E;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 1px 6px rgba(15,61,46,.08);border:0}
+.lid .atu-l .ic{font-size:17px}
+.lid .atu-l[aria-busy="true"] .ic{animation:atu-gira 1s linear infinite}
+@keyframes atu-gira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.lid .atu-l[aria-busy="true"] .ic{animation:none}}
+.lid .me .ver-l{font-size:11px;color:#8FB3A0;margin-top:2px}
