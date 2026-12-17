@@ -4,6 +4,8 @@
 // vendas da semana 4 de 10 (faltam 6); 2 vendas lançadas aguardando o CTN, fora dos ativos.
 import { isoLocal, somarDiasUteis } from './util.js';
 import { carregarRuas, montarIndice, ruasPerto, posicaoCasa } from './ruas.js';
+import { configDaResposta, CFG_PADRAO } from './estado.js';
+import { ROTEIRO_PADRAO } from './regularizacao.js';
 
 function em(diasAtras, h, m = 0) {
   const d = new Date();
@@ -38,7 +40,9 @@ function L(nome, bairro, temperatura, diasParaVencer, extra = {}) {
     nome, bairro, temperatura,
     telefone: `119000000${String(n).padStart(2, '0')}`,
     endereco: extra.endereco || '',
-    lat: null, lng: null, matricula: extra.matricula || '',
+    lat: extra.lat ?? null, lng: extra.lng ?? null, matricula: extra.matricula || '',
+    ...(extra.venda_em ? { venda_em: extra.venda_em } : {}),
+    dias_aguardando_ctn: extra.dias_aguardando_ctn ?? null, // 15.7 (só status venda)
     status: extra.status || 'ativo',
     voltar_em: extra.voltar_em || null,
     voltar_tipo: extra.voltar_tipo || null,
@@ -52,12 +56,19 @@ function L(nome, bairro, temperatura, diasParaVencer, extra = {}) {
   };
 }
 
+// v0.7 (15.6) clínica FICTÍCIA para o teste de argumentos (só ?demo=1).
+export const CLINICA_DEMO = {
+  nome: 'Clínica de demonstração', distancia: '1,2 km', proxima_vaga: 'amanhã', proxima_vaga_longa: 'Amanhã, às 9h30',
+  especialidades: ['Clínico geral', 'Pediatria', 'Ginecologia', 'Odontologia', 'Exames laboratoriais'],
+};
+
 export function dadosDemo() {
   n = 0;
   const carteira = [
     // Quentes (5 aqui + 1 na fila = 6)
     L('Maria L.', 'Jardim Ângela', 'quente', 3, {
       lead_id: 'demo-maria', endereco: 'Rua das Flores, 120', voltar_em: hojeAs(10), voltar_tipo: 'visita',
+      lat: -23.7105, lng: -46.7650, // v0.7: casa a ~4,3 km do centro da demonstração (aviso de região depois das 12h)
       historico: [
         { em: em(1, 17, 40), tipo: 'agendar', texto: 'Visita marcada para hoje, 10:00' },
         { em: em(3, 15, 20), tipo: 'contato', texto: 'Retorno realizado: morador ausente' },
@@ -89,8 +100,8 @@ export function dadosDemo() {
     L('Rosa E.', 'Jardim São Luís', 'frio', 5),
     L('Alan T.', 'Piraporinha', 'frio', 8, { autorizou_contato: false }),
     // Venda lançada, aguardando o CTN (2; não contam nos ativos)
-    L('Edna K.', 'Jardim Ângela', 'quente', 10, { status: 'venda', cpf_mascarado: '•••.•••.•••-00' }),
-    L('Wagner B.', 'Capão Redondo', 'morno', 10, { status: 'venda', matricula: '900456' }),
+    L('Edna K.', 'Jardim Ângela', 'quente', 10, { status: 'venda', cpf_mascarado: '•••.•••.•••-00', venda_em: em(0, 11, 40), dias_aguardando_ctn: 0 }),
+    L('Wagner B.', 'Capão Redondo', 'morno', 10, { status: 'venda', matricula: '900456', venda_em: em(3, 16, 20), dias_aguardando_ctn: 3 }), // v0.7: há 3 dias sem confirmação
   ];
   const fila = [{
     evento_id: 'demo-evento-1', tipo: 'lead_novo', em: em(0, 9, 12), lead_id: 'demo-novo',
@@ -109,6 +120,18 @@ export function dadosDemo() {
       ultimo_sync: isoLocal(new Date(Date.now() - 3 * 60000)),
       bairros: ['Jardim Ângela', 'Capão Redondo', 'Piraporinha', 'Jardim São Luís'],
       ultima_chave: 'TG99',
+      // v0.7 (15.1): 1 venda confirmada hoje (é uma das 4 confirmadas da semana; não está mais entre as 2 aguardando)
+      confirmacoes: [{ lead_id: 'demo-jussara', nome: 'Jussara P.', matricula: '900311', confirmada_em: em(0, 10, 15), data_ctn: em(0, 10, 15).slice(0, 10) }],
+      confirmacoes_vistas_ate: em(0, 10, 15),
+      // v0.7 (15.7): config_app como o servidor manda (visita de relacionamento ligada só na demonstração, roteiro padrão da 15.2a),
+      // guardada no formato interno do app (só o que difere do padrão)
+      config_app: Object.fromEntries(Object.entries({ ...CFG_PADRAO, ...configDaResposta({ config_app: {
+        regularizacao: { ativa: true, roteiro: ROTEIRO_PADRAO, link: 'https://negociacao.cartaodetodos.com.br' },
+        retorno: { lembrete_min: 60, raio_km: 2 },
+      } }) }).filter(([k, v]) => CFG_PADRAO[k] !== v)),
+      // 15.7: retornos_hoje do sync (os retornos de visita de hoje da carteira, sem confirmação)
+      retornos_hoje: carteira.filter((l) => l.voltar_tipo === 'visita' && l.voltar_em && l.voltar_em.slice(0, 10) === em(0, 0).slice(0, 10))
+        .map((l) => ({ lead_id: l.lead_id, nome: l.nome, voltar_em: l.voltar_em, voltar_tipo: l.voltar_tipo, endereco: l.endereco, lat: l.lat, lng: l.lng, confirmado_em: '' })),
     },
     fila,
   };
@@ -175,6 +198,8 @@ export async function montarPortasDemo(indice = null) {
         else if (k % 13 === 6) p.fora = 'Refiliado (cadastro ativo com o mesmo CPF)';
         else p.alvo = true;
       } else if (st === 'migrado') p.fora = 'Migrado';
+      // v0.7 (15.2): 1 em cada 4 filiados com mensalidade em atraso (mostra o Oferecer regularização)
+      if (st === 'filiado' && k % 4 === 1) { p.atraso = true; p.fin = 'Mensalidade em atraso'; const d = new Date(hoje); d.setMonth(d.getMonth() - 1 - (k % 3)); d.setDate(10); p.atraso_desde = diaTxt(d); }
       daRua.push(p);
     }
     geradas.push({ rua, daRua, alvos: daRua.filter((p) => p.alvo) });

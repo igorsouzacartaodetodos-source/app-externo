@@ -2,7 +2,8 @@
 // Só HTML e o mapa (Leaflet). Os cliques são tratados no app.js (atributos data-acao). As portas vêm da memória (portas.js).
 import { ic } from './icones.js';
 import { esc, data, hora, mesmoDia, telefoneBonito, quandoHistorico, soDigitos } from './util.js';
-import { E, linkCadastro, ruasDoDia } from './estado.js';
+import { E, linkCadastro, ruasDoDia, regularizacaoAtiva, RESULTADOS_REG } from './estado.js';
+import { textoDistancia } from './ordem.js';
 import {
   memoriaPortas, temPortas, portaPorMatricula, ruaDaMemoria, categoria, motivoNaoVisitar, batida, resumoPortas,
   textoContadorRua, textoProvaSocial, RESULTADOS_PORTA, textoSituacaoRua, cpfVisto, memoriaRuasDia, ruaCarregada, portaDasRuasDia,
@@ -14,7 +15,9 @@ import { tabbar } from './telas.js';
 /** Estado da tela (não guarda porta nenhuma: só o que está aberto e se está carregando). */
 export const UIP = { etapa: '', erro: '', abertas: new Set(), abriuPrimeira: false };
 /** Estado da tela Ruas do dia (14.11 item 6): o mesmo jeito, outra memória. */
-export const UIR = { etapa: '', erro: '', abertas: new Set(), abriuPrimeira: false, pedidas: new Set() };
+export const UIR = { etapa: '', erro: '', abertas: new Set(), abriuPrimeira: false, pedidas: new Set(), ordem: null };
+/** 15.2: regularizações registradas nesta sessão (matrícula → resultado), para a ficha mostrar o que já foi feito hoje. */
+export const REG = new Map();
 
 const zap = (tel) => `https://wa.me/55${encodeURIComponent(tel || '')}`;
 const rodapeDemo = () => (E.demo ? '<div class="sub" style="text-align:center;margin-top:18px">Demonstração · dados fictícios</div>' : '');
@@ -73,10 +76,11 @@ function cartaoRua(rua, mem, ui = UIP) {
     .sort((a, b) => (categoria(a) === 'nao_visitar') - (categoria(b) === 'nao_visitar') || numOrdem(a) - numOrdem(b));
   const prova = textoProvaSocial(rua);
   const sit = pr.situacao || 'nao_iniciada';
+  const ord = doDia && UIR.ordem ? UIR.ordem.lista.find((o) => Number(o.r) === Number(rua.r)) : null;
   const tagSit = sit === 'concluida' ? '<span class="tag t-g">Concluída</span>' : sit === 'em_andamento' ? '<span class="tag t-m">Em andamento</span>' : sit === 'reabrir' ? '<span class="tag t-q">Revisita recomendada</span>' : '<span class="tag t-n">Não iniciada</span>';
   return `<div class="card rua-card" id="rua-${esc(rua.r)}">
 <button type="button" class="rua-topo" data-acao="${doDia ? 'rd-abrir' : 'rua-abrir'}" data-r="${esc(rua.r)}" aria-expanded="${aberta}">
-<span class="flex1"><b class="rua-nome">${esc(nome)}</b><span class="rua-cont">${esc(resto.join(' · '))}</span></span>${tagSit}${ic(aberta ? 'chevron-up' : 'chevron-down')}</button>
+${ord ? `<span class="ord-n" aria-label="${ord.ordem}ª na ordem de visita">${ord.ordem}</span>` : ''}<span class="flex1"><b class="rua-nome">${esc(nome)}</b><span class="rua-cont">${esc([ord && ord.dist_m != null ? textoDistancia(ord.dist_m) : '', ...resto].filter(Boolean).join(' · '))}</span></span>${tagSit}${ic(aberta ? 'chevron-up' : 'chevron-down')}</button>
 <div class="bar" style="margin:0 16px" role="progressbar" aria-label="Ex-filiados elegíveis visitados" aria-valuenow="${feitos}" aria-valuemax="${total}"><i style="width:${pctRua}%;background:#B9D63A"></i></div>
 ${prova ? `<div class="prova">${ic('users')} ${esc(prova)}</div>` : '<div style="height:12px"></div>'}
 ${aberta ? `<div class="portas-da-rua">${portas.map(linhaPorta).join('') || (doDia && !ruaCarregada(rua.r) ? `<div class="vazio">${UIR.erro ? esc(UIR.erro) : 'Carregando as residências da rua…'}</div>` : `<div class="vazio">${doDia ? 'Nenhuma residência do CTN nesta rua.' : 'Nenhuma residência do CTN no raio nesta rua.'}</div>`)}</div>
@@ -225,9 +229,11 @@ ${cat === 'nao_visitar' ? `<div class="banner banner-alerta" style="display:flex
 <div class="sub">${esc(linhaEnd)}</div>${linhaBai ? `<div class="sub">${esc(linhaBai)}</div>` : ''}
 <div style="margin-top:8px">${tagCat(p)}${p.st === 'filiado' && p.atraso ? '<span class="tag t-at">Mensalidade em atraso</span>' : ''}<span class="tag t-n">${esc(p.m)}</span></div>
 ${batidaTxt}
+${htmlRegularizacao(p)}
 ${podeBater ? `<button type="button" class="btn b-lime" style="margin-top:14px" data-acao="bater" data-m="${id}">${ic('door-enter')} Registrar visita</button>
 ${tel ? `<div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(tel)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(tel)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div>` : '<div class="sub" style="margin-top:8px">Sem telefone no CTN.</div>'}
 ${cadastro}` : ''}</div>
+${cat !== 'nao_visitar' ? htmlArgumentos() : ''}
 <div class="lbl">Dados do CTN</div>
 <div class="card dados-ctn">
 ${dado('Matrícula', esc(p.m))}
@@ -254,6 +260,35 @@ ${p.st === 'filiado' && p.atraso ? dado('Mensalidade', `Em atraso${dataMes(p.atr
 <div class="sub" style="margin-top:10px;font-size:12.5px;line-height:1.4">Os mesmos dados do CTN. O CPF completo só aparece ao tocar em Ver CPF e some ao sair do app.</div>
 ${rodapeDemo()}</main>${tabbar(aba)}`;
 }
+/** 15.2a: "Visita de relacionamento" só para filiado em atraso e com a função ativa (REGULARIZACAO_ATIVA). */
+function htmlRegularizacao(p) {
+  if (!(p.st === 'filiado' && p.atraso && regularizacaoAtiva())) return '';
+  const feito = REG.get(String(p.m));
+  return `<div class="reg-bloco">${feito ? `<div class="reg-feito">${ic('circle-check')} Visita de relacionamento registrada hoje: <b>${esc(RESULTADOS_REG[feito] || feito)}</b></div>` : ''}
+<button type="button" class="btn b-out" style="margin-top:10px" data-acao="regularizar" data-m="${esc(p.m)}">${ic('heart-handshake')} ${feito ? 'Registrar novamente' : 'Visita de relacionamento'}</button></div>`;
+}
+/** 15.6 (só na demonstração, para o Igor avaliar): uma linha recolhida com a clínica e o botão Mostrar ao cliente. */
+function htmlArgumentos() {
+  const c = E.demo && E.clinica;
+  if (!c) return '';
+  return `<details class="card arg-linha"><summary>${ic('building-hospital')}<span class="flex1">Clínica da unidade a ${esc(c.distancia)} · próxima vaga ${esc(c.proxima_vaga)}</span>${ic('chevron-down')}</summary>
+<div class="arg-corpo"><div class="sub" style="margin:0">${esc(c.especialidades.join(' · '))}</div>
+<button type="button" class="btn btn-p b-dark" style="margin-top:10px" data-acao="mostrar-cliente">${ic('device-mobile')} Mostrar ao cliente</button></div></details>`;
+}
+/** 15.6: tela cheia virada para o cliente (letra grande, sem preço enquanto não houver tabela oficial). */
+export function htmlTelaCliente() {
+  const c = E.clinica || {};
+  return `<div class="tela-cliente" role="dialog" aria-modal="true" aria-label="Tela para o cliente">
+<div class="tc-marca"><span class="logo" aria-hidden="true">CT</span><b>Cartão de TODOS</b></div>
+<div class="tc-k">Clínica da unidade</div>
+<div class="tc-n">${esc(c.nome || '')}</div>
+<div class="tc-dist">${ic('map-pin')} a ${esc(c.distancia || '')} daqui</div>
+<div class="tc-k">Próxima vaga</div>
+<div class="tc-v">${esc(c.proxima_vaga_longa || c.proxima_vaga || '')}</div>
+<div class="tc-k">Especialidades</div>
+<ul class="tc-esp">${(c.especialidades || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+<button type="button" class="tc-fechar" data-acao="fechar-cliente">${ic('x')} Fechar</button></div>`;
+}
 // 14.11 item 8: só "em atraso desde mês/ano", nunca o valor.
 const dataMes = (txt) => { const d = data(txt); return d ? `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : ''; };
 
@@ -261,7 +296,16 @@ const dataMes = (txt) => { const d = data(txt); return d ? `${String(d.getMonth(
 /** As ruas do dia na ordem em que o líder mandou, com o progresso mais novo (memória > sync). */
 function ruasDoDiaAgora() {
   const mem = memoriaRuasDia();
-  return ruasDoDia().map((x) => mem.ruas.find((y) => Number(y.r) === Number(x.r)) || x);
+  const lista = ruasDoDia().map((x) => mem.ruas.find((y) => Number(y.r) === Number(x.r)) || x);
+  // 15.3: em ordem de visita (menor caminho a partir de onde o vendedor está), quando já calculada
+  if (!UIR.ordem) return lista;
+  const pos = new Map(UIR.ordem.lista.map((o) => [Number(o.r), o.ordem]));
+  return lista.slice().sort((a, b) => (pos.get(Number(a.r)) ?? 999) - (pos.get(Number(b.r)) ?? 999));
+}
+/** Linha acima da lista: de onde veio a ordem. */
+function linhaOrdem() {
+  if (!UIR.ordem) return '';
+  return `<div class="ordem-linha">${ic('route')}<span>${UIR.ordem.origem === 'posicao' ? 'Ordem de visita pelo menor caminho a partir da sua posição' : 'Ordem de atribuição do líder (localização indisponível)'}</span></div>`;
 }
 /** Contador das ruas do dia: as partes somam o total. */
 export function resumoRuasDia() {
@@ -291,7 +335,7 @@ export function htmlListaRuasDia() {
     const primeira = ruas.find((x) => (x.progresso || {}).situacao !== 'concluida') || ruas[0];
     UIR.abertas.add(Number(primeira.r));
   }
-  return `${resumo}<div class="lbl">Ruas de hoje · ${ruas.length}</div>${ruas.map((x) => cartaoRua(x, mem, UIR)).join('')}`;
+  return `${resumo}<div class="lbl">Ruas de hoje · ${ruas.length}</div>${linhaOrdem()}${ruas.map((x) => cartaoRua(x, mem, UIR)).join('')}`;
 }
 export function telaRuasDia() {
   const ruas = ruasDoDia();
@@ -365,6 +409,15 @@ export function desenharRuasDiaNoMapa() {
         .on('click', () => MR.aoTocar && MR.aoTocar(p.m)).addTo(MR.camada);
       pts.push([Number(p.lat), Number(p.lng)]);
     });
+  // 15.3: número da ordem de visita na entrada de cada rua e a posição do vendedor
+  if (UIR.ordem) {
+    for (const o of UIR.ordem.lista) {
+      if (!o.entrada) continue;
+      Lf.marker([o.entrada.lat, o.entrada.lng], { icon: Lf.divIcon({ className: 'pp-leaflet', html: `<span class="ord-pino">${o.ordem}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false, zIndexOffset: 1000 }).addTo(MR.camada);
+    }
+    const c = UIR.ordem.centro;
+    if (c && c.lat != null) { Lf.circleMarker([c.lat, c.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#2F7BD8', fillOpacity: 1 }).bindTooltip('Você está aqui', { direction: 'top' }).addTo(MR.camada); pts.push([c.lat, c.lng]); }
+  }
   if (!MR.enquadrado && pts.length) { MR.mapa.fitBounds(pts, { padding: [24, 24], maxZoom: 17 }); MR.enquadrado = true; }
 }
 export function soltarMapaRuasDia() {

@@ -185,7 +185,7 @@ details.recolhe[open]>summary .ic{transform:rotate(180deg)}
 .rp-item span{font-size:12px;color:var(--cinza)}
 .rp-ouro b{color:#6B5A00}
 .rp-conta{grid-column:1/-1;font-size:12px;color:var(--cinza);border-top:1px solid #EEF1EB;padding-top:8px;margin-top:4px;line-height:1.35}
-.mapa-portas-card{margin-top:12px;padding:0;overflow:hidden}
+.mapa-portas-card{margin-top:12px;padding:0;overflow:hidden;position:relative;z-index:0} /* v0.7: o mapa (Leaflet z 400+) não passa por cima das folhas */
 #mapa-portas{height:300px;background:#E6ECE2}
 .legenda-portas{display:flex;flex-wrap:wrap;gap:4px 12px;padding:10px 14px;font-size:12px;color:var(--cinza)}
 .legenda-portas span{display:inline-flex;align-items:center;gap:5px}
@@ -236,3 +236,68 @@ details.recolhe[open]>summary .ic{transform:rotate(180deg)}
 .rd-cont .rd-n2{font-size:22px;font-weight:700}
 .rd-cont .rd-conta{font-size:12.5px;color:#DDEBE2;margin-top:8px}
 #mapa-rdia{height:300px;background:#E6ECE2}
+
+/* ---------- v0.7 (contrato 15): tons pastel, sem cor saturada ---------- */
+/* 15.1 venda confirmada no CTN */
+.conf-ctn{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;margin-top:12px;background:#EAF5EE;box-shadow:none;border:1px solid #CBE6D5}
+.conf-ctn .cc-ic{width:40px;height:40px;flex:none;border-radius:13px;background:#CBE6D5;color:#1E6B44;display:flex;align-items:center;justify-content:center;font-size:22px}
+.cc-linha{display:flex;flex-direction:column;gap:1px}.cc-linha+.cc-linha{margin-top:8px}
+.cc-linha b{font-size:15px;color:#14412B;line-height:1.3}.cc-linha span{font-size:12.5px;color:#4F6B5A}
+.conf-ctn .link-mini{color:#1E6B44;flex:none;margin:0}
+/* 15.4 retorno agendado (cartão fixo) */
+.ret-fixo{margin-top:12px;padding:14px 16px;background:#FFFDF6;border:1px solid #EFE3BF;box-shadow:none}
+.ret-fixo .rf-ic{width:40px;height:40px;flex:none;border-radius:13px;background:#F2E4BE;color:#6B5114;display:flex;align-items:center;justify-content:center;font-size:22px}
+.rf-t{display:block;font-size:15.5px;color:#3D2E08}
+.rf-regiao{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;font-weight:600;color:#6B5114}
+.rf-aviso{display:flex;align-items:center;gap:6px;margin-top:8px;padding:8px 10px;border-radius:12px;background:#FBEDE4;color:#7A3F1C;font-size:13px;font-weight:600}
+.rf-lembrete{margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid #EFE3BF}
+.rf-lembrete b{font-size:14.5px;line-height:1.35;display:block}
+.rf-ok{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13.5px;font-weight:600;color:#1E6B44}
+.rf-mais{margin-top:8px;font-size:12.5px;color:#6E6A58}
+/* 15.2a visita de relacionamento */
+.reg-bloco{margin-top:4px}
+.reg-feito{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:10px;font-size:13px;color:#33546A}
+.rel-topo{display:flex;align-items:center;gap:10px;margin:2px 0 4px}
+.rel-topo .ico-btn{width:40px;height:40px;margin-left:-6px}
+.rel-ic{width:40px;height:40px;flex:none;border-radius:13px;background:#E3EEF5;color:#33546A;display:flex;align-items:center;justify-content:center;font-size:22px}
+.rel-tit{display:block;font-size:16.5px}
+.rel-k{display:block;font-size:12.5px;color:var(--cinza);font-weight:600}
+.rel-pontos{display:flex;gap:5px}.rel-pontos i{width:8px;height:8px;border-radius:50%;background:#D6DDD3}
+.rel-pontos i.feito{background:#9CC9AE}.rel-pontos i.agora{background:var(--verde);width:20px;border-radius:5px}
+.rel-quem{margin:0 0 6px}
+.rel-perg{margin-top:10px;font-size:12px;font-weight:700;color:#33546A;text-transform:uppercase;letter-spacing:.4px}
+.rel-fala{margin:10px 0 0;padding:18px 18px;border-radius:20px;background:#fff;font-size:21px;line-height:1.42;font-weight:600;color:#17301F;box-shadow:0 2px 12px rgba(15,61,46,.06)}
+.rel-conduta{display:flex;gap:8px;align-items:flex-start;margin-top:10px;padding:0 4px;font-size:12.5px;line-height:1.4;color:#5E6F65}
+.rel-conduta .ic{flex:none;font-size:16px;margin-top:1px}
+.rel-nec{margin-top:12px;padding:12px;border-radius:16px;background:#EDF2F6}
+.rel-nec .chip{min-height:38px;padding:0 12px}
+.rel-nec-ok{display:flex;gap:8px;align-items:center;margin-top:10px;padding:10px 12px;border-radius:14px;background:#EDF2F6;color:#33546A;font-size:13px}
+.rel-aus{display:flex;align-items:center;gap:6px;margin:12px auto 0}
+.reg-qr{display:flex;gap:14px;align-items:center;margin-top:10px;padding:14px;border-radius:20px;background:#fff;box-shadow:0 2px 12px rgba(15,61,46,.06)}
+.reg-qr .qr{width:148px;height:148px;flex:none;display:block}
+.reg-qr-t{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:#5E6F65;line-height:1.35}
+.reg-qr-t b{font-size:14.5px;color:var(--texto);line-height:1.3}
+.reg-link{font-weight:600;color:#33546A;word-break:break-all}
+.reg-res .opcao-grande{min-height:58px;margin-bottom:8px}
+/* 15.3 ordem de visita */
+.ordem-linha{display:flex;align-items:center;gap:6px;margin:-2px 2px 8px;font-size:12.5px;color:#5E6F65}
+.ord-n{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border-radius:8px;background:var(--verde);color:var(--limao);font-weight:700;font-size:13px;margin-right:8px;flex:none}
+.ord-dist{font-size:12px;color:#5E6F65;font-weight:600}
+.ord-pino{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--verde);color:var(--limao);font-weight:700;font-size:13px;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,61,46,.3)}
+/* 15.6 argumentos (só demonstração) */
+.arg-linha{margin-top:12px;padding:0;overflow:hidden}
+.arg-linha summary{display:flex;align-items:center;gap:10px;padding:13px 16px;font-size:13.5px;font-weight:600;color:#33546A;cursor:pointer;list-style:none}
+.arg-linha summary::-webkit-details-marker{display:none}
+.arg-linha[open] summary .ic:last-child{transform:rotate(180deg)}
+.arg-corpo{padding:0 16px 14px}
+#camada-cliente{position:fixed;inset:0;z-index:60}
+.tela-cliente{position:absolute;inset:0;background:#F7FAF3;display:flex;flex-direction:column;padding:calc(26px + env(safe-area-inset-top)) 26px calc(22px + env(safe-area-inset-bottom));overflow-y:auto}
+.tc-marca{display:flex;align-items:center;gap:10px;font-size:18px;color:var(--verde)}
+.tc-marca .logo{width:40px;height:40px;border-radius:12px;background:var(--verde);color:var(--limao);display:flex;align-items:center;justify-content:center;font-weight:800}
+.tc-k{margin-top:26px;font-size:15px;font-weight:700;color:#5E6F65;text-transform:uppercase;letter-spacing:.5px}
+.tc-n{margin-top:4px;font-size:32px;line-height:1.15;font-weight:800;color:#14231B}
+.tc-dist{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:20px;color:#2E5A44;font-weight:600}
+.tc-v{margin-top:4px;font-size:30px;font-weight:800;color:var(--verde)}
+.tc-esp{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.tc-esp li{padding:9px 14px;border-radius:14px;background:#E6F1DC;font-size:19px;font-weight:600;color:#1F4630}
+.tc-fechar{margin-top:auto;align-self:center;display:flex;align-items:center;gap:6px;min-height:48px;padding:0 22px;border-radius:16px;border:1.5px solid #CBD6C8;background:#fff;font:inherit;font-weight:700;color:#2C4439}

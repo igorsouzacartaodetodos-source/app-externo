@@ -333,7 +333,9 @@ function iniciarRuasDia(U) {
   const perto = U.ruas.filter((x) => U.trabalho.has(x.bairro) && x.alvos >= 6).sort((a, b) => distM(a, CENTRO.MB) - distM(b, CENTRO.MB));
   const a = perto.find((x) => x.situacao === 'em_andamento');
   const b = perto.find((x) => x.situacao === 'nao_iniciada');
-  RUAS_DIA.set(`TG99|${hojeTxt()}`, [a, b].filter(Boolean).map((x) => x.r));
+  // v0.7 (15.3): mais 2 ruas não iniciadas, para a ordem de visita ter o que ordenar (4 ruas, na ordem do líder)
+  const outras = perto.filter((x) => x.situacao === 'nao_iniciada' && x !== b).slice(0, 2);
+  RUAS_DIA.set(`TG99|${hojeTxt()}`, [outras[1], a, outras[0], b].filter(Boolean).map((x) => x.r));
   const c = perto.find((x) => x.situacao === 'em_andamento' && x !== a);
   if (c) RUAS_DIA.set(`TG81|${hojeTxt()}`, [c.r]);
 }
@@ -474,9 +476,76 @@ export async function responderLiderMapeamento(acao, d = {}, { unidadeLider = "M
         servidor_em: agora,
       };
     }
+    case 'lider_sugestoes': {
+      const dia = String(d.dia || '');
+      if (!/^\d{4}-\d\d-\d\d$/.test(dia)) return erro('dados_invalidos', 'Dia inválido.');
+      return { ok: true, ...sugestoesDemo(U, dia, vendedores), servidor_em: agora };
+    }
+    case 'lider_sugestoes_aceitar': {
+      // 15.7: com chave = um vendedor (rs opcional); sem chave = todas do dia; rs sem chave = dados_invalidos
+      const dia = String(d.dia || ''); const v = String(d.chave || '').toUpperCase();
+      if (!/^\d{4}-\d\d-\d\d$/.test(dia)) return erro('dados_invalidos', 'Dia inválido.');
+      if (dia < hojeTxt()) return erro('dados_invalidos', 'O dia já passou.');
+      if (!v && Array.isArray(d.rs)) return erro('dados_invalidos', 'Escolha o vendedor das ruas.');
+      const sug = sugestoesDemo(U, dia, vendedores);
+      const alvos = v ? sug.vendedores.filter((x) => x.chave === v) : sug.vendedores;
+      const aceitas = [];
+      for (const sv of alvos) {
+        const pedidas = v && Array.isArray(d.rs) ? d.rs.map(Number) : sv.ruas.filter((x) => !x.aceita).map((x) => x.r);
+        const rs = pedidas.filter((r) => sv.ruas.some((x) => x.r === r));
+        if (!rs.length) continue;
+        const k = `${sv.chave}|${dia}`;
+        const atual = RUAS_DIA.get(k) || [];
+        RUAS_DIA.set(k, [...atual, ...rs.filter((r) => !atual.includes(r))]);
+        for (const x of sv.ruas) if (rs.includes(x.r)) { x.aceita = true; x.atribuida = true; }
+        aceitas.push({ chave: sv.chave, nome: sv.nome, ruas: rs.map((r) => U.porR.get(r)).filter(Boolean).map((x) => ({ r: x.r, rua: x.rua, bairro: x.bairro })) });
+      }
+      if (!aceitas.length) return erro('sem_sugestao', 'Nenhuma rua sugerida para aceitar neste dia.');
+      return { ok: true, dia, aceitas, servidor_em: agora };
+    }
     default: return null;
   }
 }
 
+// ---------- v0.7 (15.3): ruas sugeridas pela análise noturna (FICTÍCIO: ruas reais, números da unidade fictícia) ----------
+const SUGESTOES = new Map();
+const FAIXAS = ['atendimento maior entre 10h e 12h', 'atendimento maior entre 14h e 16h', 'atendimento maior entre 9h e 11h'];
+/** {dia, origem, vendedores:[{chave, nome, ruas:[{r, rua, bairro, ordem, motivo, alvos_faltam, aceita}]}], observacoes_lider}. */
+function sugestoesDemo(U, dia, vendedores) {
+  const k = `${U.sub}|${dia}`;
+  if (SUGESTOES.has(k)) return SUGESTOES.get(k);
+  const vs = (vendedores || []).filter((v) => !v.e_lider && v.ativo !== false).slice(0, 3);
+  const qtd = [4, 5, 3];
+  const usadas = new Set([...RUAS_DIA].filter(([kk]) => kk.endsWith(`|${dia}`)).flatMap(([, rs]) => rs));
+  const livres = U.ruas.filter((x) => x.situacao !== 'concluida' && x.alvos_faltam >= 4 && !usadas.has(x.r));
+  // uma âncora por vendedor (bairros de trabalho, do mais perto do centro ao mais longe) e as ruas mais próximas dela
+  const ancoras = [...U.trabalho].map((b) => livres.filter((x) => x.bairro === b).sort((a, c) => distM(a, CENTRO[U.sub]) - distM(c, CENTRO[U.sub]))[0]).filter(Boolean);
+  const pegas = new Set();
+  const out = vs.map((v, i) => {
+    const an = ancoras[i % Math.max(1, ancoras.length)];
+    const ruas = an ? livres.filter((x) => !pegas.has(x.r)).sort((a, c) => distM(a, an) - distM(c, an)).slice(0, qtd[i] || 3) : [];
+    ruas.forEach((x) => pegas.add(x.r));
+    return {
+      chave: v.chave, nome: String(v.nome).replace(/\s*\(.*\)\s*$/, ''),
+      ruas: ruas.map((x, j) => ({
+        r: x.r, rua: x.rua, bairro: x.bairro, ordem: j + 1, alvos_faltam: x.alvos_faltam, aceita: false, atribuida: false,
+        motivo: `${x.alvos_faltam} ex-filiados elegíveis pendentes de visita; ${x.situacao === 'em_andamento' ? 'rua em andamento, continuidade' : 'rua ainda não visitada'}; ${FAIXAS[(i + j) % FAIXAS.length]}`.slice(0, 140),
+      })),
+    };
+  }).filter((v) => v.ruas.length);
+  const porV = out.map((v) => v.ruas.reduce((s, x) => s + x.alvos_faltam, 0));
+  const total = porV.reduce((a, b) => a + b, 0);
+  const nRuas = out.reduce((s, v) => s + v.ruas.length, 0);
+  const res = {
+    dia, unidade: UNIDADES[U.sub], origem: 'analise', vendedores: out,
+    observacoes_lider: [
+      `${nRuas} ruas sugeridas · ${porV.join(' + ')} = ${total} ex-filiados elegíveis pendentes de visita.`,
+      'Cada vendedor fica num bairro só, próximo de onde terminou o último dia. Nenhuma rua concluída nos últimos 15 dias foi repetida.',
+    ],
+  };
+  SUGESTOES.set(k, res);
+  return res;
+}
+
 /** Só nos testes: zera tudo (outro índice). */
-export function _zerarMapeamentoDemo() { for (const k of Object.keys(UNI)) delete UNI[k]; INDICE = null; RUAS_DIA.clear(); ruasDiaIniciadas = false; }
+export function _zerarMapeamentoDemo() { for (const k of Object.keys(UNI)) delete UNI[k]; INDICE = null; RUAS_DIA.clear(); ruasDiaIniciadas = false; SUGESTOES.clear(); }

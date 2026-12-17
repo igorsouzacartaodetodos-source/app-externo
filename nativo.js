@@ -171,3 +171,28 @@ export async function posicaoAtual({ maxIdadeMs = 2 * 60000 } = {}) {
   if (!(idade >= 0 && idade <= maxIdadeMs)) return null;
   return { lat: Number(u.lat), lng: Number(u.lng), precisao_m: u.precisao_m != null ? Math.round(u.precisao_m) : null, fonte: 'rota' };
 }
+
+// ---------- v0.7 ----------
+/**
+ * 15.1 e 15.4: notificação do aparelho dentro do APK. Ordem: método nativo `notificar` do plugin Rota (o APK 0.1.x
+ * ainda NÃO tem; fica pronto para quando tiver) → plugin LocalNotifications do Capacitor (se instalado).
+ * Fora do APK, ou sem nenhum dos dois: {disponivel:false} e o app mostra só o cartão na tela.
+ * dados = {titulo, texto, id (número ou texto), extra?}
+ */
+export async function notificar({ titulo = '', texto = '', id = '', extra = {} } = {}) {
+  const p = plugin();
+  if (p && typeof p.notificar === 'function') {
+    const r = await chamarNativo('notificar', { titulo: String(titulo), texto: String(texto), id: String(id), extra });
+    if (r.ok !== false) return { disponivel: true, via: 'nativo' };
+  }
+  const C = capacitor();
+  const LN = C && C.Plugins && C.Plugins.LocalNotifications;
+  if (LN && typeof LN.schedule === 'function') {
+    try {
+      let n = 0; for (const ch of String(id || titulo)) n = (n * 31 + ch.charCodeAt(0)) % 2147483647;
+      await LN.schedule({ notifications: [{ id: n || 1, title: String(titulo), body: String(texto), extra }] });
+      return { disponivel: true, via: 'local' };
+    } catch (_) { /* cai abaixo */ }
+  }
+  return { disponivel: false };
+}

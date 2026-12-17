@@ -50,12 +50,15 @@ const MP = {
   carregando: new Set(), erro: '',
 };
 const MV = { mapa: null, el: null, idx: null, ren: null, renCalor: null, camadas: {}, baseOk: false, ultimoBbox: '', timerMove: null, osm: null };
+// v0.7 (15.3): ruas sugeridas pela análise noturna (memória da sessão do líder)
+const SR = { dia: '', chaveU: '', resp: null, carregando: false, erro: '', ajustar: new Set(), marcadas: new Map(), voltar: 'cidade' };
 
 /** Sair do líder: esquece tudo (nomes e CPFs ficam só na memória). */
 export function limparMapeamento() {
   pararMapeamento();
   Object.assign(MP, { modo: 'cidade', bairro: null, r: null, m: null, listaDe: null, busca: '', sug: null, sugAberta: false, erro: '', filtros: FILTROS_VAZIOS(), listaQ: '', listaBairro: '' });
   MP.resumoB.clear(); MP.ruasR.clear(); MP.listas.clear(); MP.fichas.clear(); MP.cpfs.clear(); MP.carregando.clear();
+  Object.assign(SR, { dia: '', chaveU: '', resp: null, carregando: false, erro: '' }); SR.ajustar.clear(); SR.marcadas.clear();
 }
 
 // ---------- utilitários ----------
@@ -239,7 +242,8 @@ function htmlTopo() {
     rua: `${esc((ruaR(MP.r) || {}).rua || '')} · cada ponto é uma residência do CTN`,
     lista: 'Busca · relação e lista de nomes (a busca aceita sem acento)',
     ficha: 'Ficha do CTN · os mesmos dados que o líder confere no CTN',
-  }[MP.modo];
+    sugestoes: `${esc(nomeUnidade())} · ruas sugeridas para ${esc(SR.dia ? rotuloDia(SR.dia) : 'o próximo dia útil')}, por vendedor`,
+  }[MP.modo] || '';
   const uni = ehGestao() ? `<label class="chip-l mp-uni">${ic('map-2')}<select id="mp-unidade" aria-label="Unidade"><option value="" ${!MP.unidade ? 'selected' : ''}>As duas unidades</option><option value="MB" ${MP.unidade === 'MB' ? 'selected' : ''}>M'Boi Mirim</option><option value="PA" ${MP.unidade === 'PA' ? 'selected' : ''}>Parelheiros</option></select></label>` : '';
   const buscando = MP.modo === 'lista' && MP.busca;
   return `<div class="top mp-top"><div><h1>Mapeamento</h1><div class="sub" id="mp-sub">${sub}</div></div>
@@ -318,7 +322,7 @@ function htmlCamadas() {
 // ---------- painéis ----------
 function htmlPainel() {
   const erro = MP.erro ? `<div class="banner" style="background:#FDE3DF;color:#7E2214;margin:0"><b>${esc(MP.erro)}</b><div style="margin-top:8px"><button type="button" class="btn b-dark" data-mp="tentar">${ic('refresh')} Tentar novamente</button></div></div>` : '';
-  const fn = { cidade: painelCidade, bairro: painelBairro, rua: painelRua, lista: painelLista, ficha: painelFicha }[MP.modo] || painelCidade;
+  const fn = { cidade: painelCidade, bairro: painelBairro, rua: painelRua, lista: painelLista, ficha: painelFicha, sugestoes: painelSugestoes }[MP.modo] || painelCidade;
   return `${erro}${fn()}`;
 }
 const carregandoCard = (t = 'Carregando…') => `<div class="card vazio">${esc(t)}</div>`;
@@ -350,7 +354,7 @@ function painelCidade() {
     const ks = Object.keys(u);
     if (ks.length > 1) porUni = `<div class="s">${ks.map((k) => `${esc(k)} ${fmt(u[k])}`).join(' + ')} = ${fmt(casas)}</div>`;
   }
-  return `<div class="grid mp-cards">
+  return `<div class="grid mp-cards">${cartaoSugestoes()}
 <div class="card dark"><div class="k">Residências mapeadas · ${esc(nomeUnidade())}</div><div class="n">${fmt(casas)}</div>
 <div class="row" style="gap:18px;margin-top:10px"><div><div class="k"><i class="dot" style="background:#5BC48A"></i>Filiados</div><div class="n2">${fmt(t.filiados)}</div></div>
 <div><div class="k"><i class="dot" style="background:${EX}"></i>Ex-filiados</div><div class="n2">${fmt(t.ex)}</div></div></div>
@@ -604,7 +608,7 @@ export async function montarMapeamento() {
     MV.renBase = Lf.canvas({ padding: 0.4, pane: 'mpBase' });
     MV.renCalor = Lf.canvas({ padding: 0.4, pane: 'mpCalor' });
     MV.osm = Lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; colaboradores do <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', opacity: 0.9 });
-    for (const k of ['calor', 'circulos', 'ruas', 'marcas', 'contorno', 'casas', 'parou', 'sel']) MV.camadas[k] = Lf.layerGroup().addTo(MV.mapa);
+    for (const k of ['calor', 'circulos', 'ruas', 'marcas', 'contorno', 'casas', 'parou', 'sel', 'sugr']) MV.camadas[k] = Lf.layerGroup().addTo(MV.mapa);
     MV.mapa.setView([-23.69, -46.76], 12);
     desenharBase();
     MV.mapa.on('zoomend', aoZoom);
@@ -612,8 +616,10 @@ export async function montarMapeamento() {
     if (MP.comNomes) MV.osm.addTo(MV.mapa);
   }
   await carregarBairros();
+  carregarSugestoes(); // 15.3 (sem esperar)
   desenharTudo();
   if (MP.modo === 'cidade') enquadrarUnidade();
+  else if (MP.modo === 'sugestoes') enquadrarSugestoes();
   else if (MP.r != null) enquadrarRua(MP.r);
   else if (MP.bairro) enquadrarBairro(MP.bairro);
 }
@@ -681,7 +687,7 @@ async function carregarRuasDaVista() {
 }
 function desenharTudo() {
   if (!MV.mapa) return;
-  desenharCidade(); desenharRuas(); desenharCasas(); desenharSelecao();
+  desenharCidade(); desenharRuas(); desenharCasas(); desenharSelecao(); desenharSugestoes();
 }
 
 function desenharCidade() {
@@ -1062,6 +1068,144 @@ function excel() {
   });
 }
 
+// ---------- v0.7 (15.3): ruas sugeridas pela análise noturna ----------
+const CORES_SUG = ['#5E8FB8', '#C08552', '#8C78B5', '#4F9B7A', '#B3797F'];
+const diaIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Dia das sugestões: hoje (dia útil, antes das 19h); depois das 19h ou no fim de semana, o próximo dia útil. */
+export function diaSugestoes(agora = new Date()) {
+  const d = new Date(agora);
+  if (d.getHours() >= 19) d.setDate(d.getDate() + 1);
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  return diaIso(d);
+}
+/** "hoje, 17/12" · "amanhã, 18/12" · "segunda-feira, 21/12" */
+export function rotuloDia(dia, agora = new Date()) {
+  const d = new Date(`${dia}T12:00:00`);
+  const dm = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const am = new Date(agora); am.setDate(am.getDate() + 1);
+  if (dia === diaIso(agora)) return `hoje, ${dm}`;
+  if (dia === diaIso(am)) return `amanhã, ${dm}`;
+  return `${d.toLocaleDateString('pt-BR', { weekday: 'long' })}, ${dm}`;
+}
+const nomeV = (n) => String(n || '').replace(/\s*\(.*\)\s*$/, '');
+const pendentesV = (v) => v.ruas.reduce((a, x) => a + num(x.alvos_faltam), 0);
+async function carregarSugestoes(forcar = false) {
+  if (ehGestao() && !MP.unidade) return null; // gestão escolhe a unidade antes
+  const dia = diaSugestoes();
+  if (!forcar && SR.resp && SR.dia === dia && SR.chaveU === chaveU()) return SR.resp;
+  SR.carregando = true; SR.erro = '';
+  const r = await CTX.api('lider_sugestoes', comUnidade({ dia }));
+  SR.carregando = false;
+  if (!r || !r.ok) { SR.erro = CTX.textoErro(r); SR.resp = null; } else { SR.resp = r; SR.dia = dia; SR.chaveU = chaveU(); }
+  atualizarMapeamento(); desenharSugestoes();
+  if (MP.modo === 'sugestoes') enquadrarSugestoes(); // as ruas chegaram depois do enquadramento da abertura
+  return SR.resp;
+}
+const vendSug = () => ((SR.resp && SR.resp.vendedores) || []).filter((v) => Array.isArray(v.ruas) && v.ruas.length);
+const seloOrigem = (o) => (o === 'regra' ? '<span class="sr-selo sr-regra">Sugestão automática por regra</span>' : '<span class="sr-selo sr-analise">Análise</span>');
+/** Cartão de entrada no painel da unidade (compacto). */
+export function cartaoSugestoes() {
+  if (ehGestao() && !MP.unidade) return '';
+  const vs = vendSug();
+  if (SR.carregando && !SR.resp) return '<div class="card sr-entrada"><div class="k">Ruas sugeridas</div><div class="s">Carregando…</div></div>';
+  if (!vs.length) return '';
+  const nRuas = vs.reduce((a, v) => a + v.ruas.length, 0);
+  const aceitas = vs.reduce((a, v) => a + v.ruas.filter((x) => x.aceita).length, 0);
+  return `<button type="button" class="card sr-entrada" data-mp="sr-abrir"><span class="sr-ent-ic" aria-hidden="true">${ic('route')}</span><span style="flex:1;min-width:0;text-align:left"><span class="k" style="display:block">Ruas sugeridas para ${esc(rotuloDia(SR.dia))}</span>
+<b class="sr-ent-n">${pl0(nRuas, 'rua', 'ruas')} · ${pl0(vs.length, 'vendedor', 'vendedores')}</b><span class="s" style="display:block">${aceitas ? `${fmt(aceitas)} ${aceitas === 1 ? 'aceita' : 'aceitas'} · ` : ''}${SR.resp.origem === 'regra' ? 'Sugestão automática por regra' : 'Análise'}</span></span>${ic('chevron-right')}</button>`;
+}
+const pl0 = (n, um, muitos) => `${fmt(n)} ${num(n) === 1 ? um : muitos}`;
+/** HTML do painel de sugestões (exportado para o teste). */
+export function htmlSugestoesRuas(resp, { ajustar = new Set(), marcadas = new Map(), dia = resp && resp.dia } = {}) {
+  const vs = ((resp && resp.vendedores) || []).filter((v) => Array.isArray(v.ruas) && v.ruas.length);
+  if (!vs.length) return '<div class="card vazio">Nenhuma rua sugerida para este dia.</div>';
+  const nRuas = vs.reduce((a, v) => a + v.ruas.length, 0);
+  const porV = vs.map(pendentesV); const tot = porV.reduce((a, b) => a + b, 0);
+  const faltaAceitar = vs.some((v) => v.ruas.some((x) => !x.aceita));
+  const obs = (resp.observacoes_lider || []).filter(Boolean);
+  const topo = `<div class="card sr-topo"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><div><div class="k">Ruas sugeridas para ${esc(rotuloDia(dia))}</div>
+<div class="n2" style="margin-top:2px">${pl0(nRuas, 'rua', 'ruas')} · ${pl0(vs.length, 'vendedor', 'vendedores')}</div></div>${seloOrigem(resp.origem)}</div>
+<div class="s" style="margin-top:6px">Ex-filiados elegíveis pendentes de visita: ${porV.map(fmt).join(' + ')} = <b>${fmt(tot)}</b></div>
+${faltaAceitar ? `<button type="button" class="btn b-dark" style="margin-top:12px;width:100%" data-mp="sr-aceitar-todas">${ic('check')} Aceitar todas</button>` : `<div class="sr-ok">${ic('circle-check')} Todas aceitas · já estão nas Ruas do dia</div>`}</div>
+${obs.length ? `<div class="sr-obs"><div class="lbl" style="margin:0 0 4px">Observações para o líder</div>${obs.map((o) => `<p>${esc(o)}</p>`).join('')}</div>` : ''}`;
+  const cards = vs.map((v, i) => {
+    const cor = CORES_SUG[i % CORES_SUG.length];
+    const aj = ajustar.has(v.chave);
+    const marc = marcadas.get(v.chave) || new Set();
+    const todasAceitas = v.ruas.every((x) => x.aceita);
+    const linhas = v.ruas.slice().sort((a, b) => num(a.ordem) - num(b.ordem)).map((x) => {
+      const on = marc.has(Number(x.r));
+      const chk = aj && !x.aceita ? `<button type="button" class="sr-chk${on ? ' on' : ''}" data-mp="sr-marcar" data-chave="${esc(v.chave)}" data-r="${esc(x.r)}" aria-pressed="${on}" aria-label="${on ? 'Desmarcar' : 'Marcar'} ${esc(x.rua)}">${on ? ic('check') : ''}</button>` : '';
+      return `<li class="${x.aceita ? 'aceita' : ''}">${chk}<span class="sr-n" style="background:${cor}">${esc(x.ordem)}</span><span style="flex:1;min-width:0"><b>${esc(x.rua)}</b><span class="s" style="display:block">${esc(x.bairro || '')}${x.alvos_faltam != null ? ` · ${pl0(x.alvos_faltam, 'elegível pendente', 'elegíveis pendentes')}` : ''}</span>${x.aceita ? '<span class="sr-tag sr-tag-ok">Aceita</span>' : x.atribuida ? '<span class="sr-tag">Já atribuída</span>' : ''}<span class="sr-mot">${esc(x.motivo || '')}</span></span></li>`;
+    }).join('');
+    const acoes = todasAceitas ? `<div class="sr-ok">${ic('circle-check')} Aceitas · nas Ruas do dia de ${esc(nomeV(v.nome))}</div>`
+      : aj ? `<div class="row" style="gap:8px;margin-top:10px"><button type="button" class="btn b-dark flex1" data-mp="sr-aceitar" data-chave="${esc(v.chave)}" ${marc.size ? '' : 'disabled'}>${ic('check')} Aceitar as marcadas (${fmt(marc.size)})</button><button type="button" class="btn b-out" data-mp="sr-ajustar" data-chave="${esc(v.chave)}">Cancelar</button></div>`
+        : `<div class="row" style="gap:8px;margin-top:10px"><button type="button" class="btn b-out flex1" data-mp="sr-aceitar" data-chave="${esc(v.chave)}">${ic('check')} Aceitar deste vendedor</button><button type="button" class="btn b-out" data-mp="sr-ajustar" data-chave="${esc(v.chave)}">${ic('adjustments-horizontal')} Ajustar</button></div>`;
+    return `<div class="card sr-v"><div class="row" style="gap:10px"><span class="sr-cor" style="background:${cor}" aria-hidden="true"></span>${avatar(nomeV(v.nome), i, ';margin:0')}<span style="flex:1;min-width:0"><b>${esc(nomeV(v.nome))}</b><span class="s" style="display:block">${pl0(v.ruas.length, 'rua', 'ruas')} · ${pl0(pendentesV(v), 'ex-filiado elegível pendente', 'ex-filiados elegíveis pendentes')}</span></span></div>
+${aj ? '<div class="s" style="margin:8px 0 0">Marque as ruas que entram. As demais continuam disponíveis para atribuir pelo mapa.</div>' : ''}<ol class="sr-ruas">${linhas}</ol>${acoes}</div>`;
+  }).join('');
+  return `${topo}${cards}`;
+}
+function painelSugestoes() {
+  const voltar = `<button type="button" class="mp-link sr-voltar" data-mp="sr-fechar">${ic('chevron-left')} Mapa da unidade</button>`;
+  if (SR.carregando && !SR.resp) return voltar + carregandoCard('Carregando as sugestões…');
+  if (SR.erro) return `${voltar}<div class="banner" style="background:#FDE3DF;color:#7E2214;margin:0"><b>${esc(SR.erro)}</b><div style="margin-top:8px"><button type="button" class="btn b-dark" data-mp="sr-recarregar">${ic('refresh')} Tentar novamente</button></div></div>`;
+  return `${voltar}<div class="grid mp-cards">${htmlSugestoesRuas(SR.resp, { ajustar: SR.ajustar, marcadas: SR.marcadas, dia: SR.dia })}</div>`;
+}
+function desenharSugestoes() {
+  const Lf = window.L; if (!Lf || !MV.mapa || !MV.camadas.sugr) return;
+  MV.camadas.sugr.clearLayers();
+  if (MP.modo !== 'sugestoes') return;
+  vendSug().forEach((v, i) => {
+    const cor = CORES_SUG[i % CORES_SUG.length];
+    for (const x of v.ruas) {
+      const g = linhasDaRua(Number(x.r)); if (!g || !g.linhas.length) continue;
+      Lf.polyline(g.linhas, { renderer: MV.ren, color: '#FFFFFF', weight: 10, opacity: 0.9, interactive: false, lineCap: 'round' }).addTo(MV.camadas.sugr);
+      Lf.polyline(g.linhas, { renderer: MV.ren, color: cor, weight: 6, opacity: x.aceita ? 0.55 : 0.95, lineCap: 'round' }).bindTooltip(`${nomeV(v.nome)} · ${x.ordem}. ${x.rua}`, { sticky: true, direction: 'top' }).addTo(MV.camadas.sugr);
+      const p0 = g.linhas[0][Math.floor(g.linhas[0].length / 2)];
+      Lf.marker(p0, { pane: 'mpMarcas', interactive: false, icon: Lf.divIcon({ className: 'mp-di', html: `<span class="sr-pino" style="background:${cor}">${esc(x.ordem)}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(MV.camadas.sugr);
+    }
+  });
+}
+function enquadrarSugestoes() {
+  if (!MV.mapa) return;
+  const pts = vendSug().flatMap((v) => v.ruas.flatMap((x) => { const g = linhasDaRua(Number(x.r)); return g ? g.linhas.flat() : []; }));
+  if (!pts.length) return;
+  // um zoom animado da abertura (enquadrarUnidade) ainda em curso desfaria este enquadramento no fim da animação
+  if (MV.mapa._animatingZoom) { MV.mapa.once('zoomend', () => { if (MP.modo === 'sugestoes') enquadrarSugestoes(); }); return; }
+  MV.mapa.stop();
+  MV.mapa.fitBounds(pts, { padding: [40, 40], maxZoom: 16, animate: false });
+}
+/** Aceita as ruas de uma lista [{chave, rs}] (uma chamada por vendedor), depois recarrega as sugestões. */
+function aceitarSugestoes(itens, titulo, { todas = false } = {}) {
+  const vs = vendSug();
+  const linhas = itens.map((it) => { const v = vs.find((x) => x.chave === it.chave); return `${esc(nomeV(v ? v.nome : it.chave))}: ${pl0(it.rs.length, 'rua', 'ruas')}`; });
+  const nRuas = itens.reduce((a, it) => a + it.rs.length, 0);
+  CTX.janela({
+    titulo, botao: 'Aceitar',
+    html: `<div class="sub" style="margin:4px 0 10px">As ruas aceitas entram nas <b>Ruas do dia</b> de cada vendedor em ${esc(rotuloDia(SR.dia))}, na ordem sugerida. Não ocupam a carteira.</div><div class="note" style="margin:0">${linhas.join('<br>')}</div>`,
+    validar: () => ({ dados: itens, resumo: `Aceitar ${pl0(nRuas, 'rua', 'ruas')} para ${esc(rotuloDia(SR.dia))}? ${linhas.join(' · ')}` }),
+    async executar(lista) {
+      let ultimo = null;
+      if (todas) { // 15.7: sem chave = aceita todas as do dia de uma vez
+        const r = await CTX.api('lider_sugestoes_aceitar', comUnidade({ dia: SR.dia }));
+        if (!r || !r.ok) return r;
+        SR.ajustar.clear(); SR.marcadas.clear();
+        await carregarSugestoes(true);
+        return r;
+      }
+      for (const it of lista) {
+        const r = await CTX.api('lider_sugestoes_aceitar', comUnidade({ dia: SR.dia, chave: it.chave, rs: it.rs }));
+        if (!r || !r.ok) return r;
+        ultimo = r; SR.ajustar.delete(it.chave); SR.marcadas.delete(it.chave);
+      }
+      await carregarSugestoes(true);
+      return { ...ultimo, ok: true };
+    },
+    sucesso: () => `${pl0(nRuas, 'rua aceita', 'ruas aceitas')} · Ruas do dia atualizadas`,
+  });
+}
+
 // ---------- ações (cliques) ----------
 const ACOES = {
   filtro(b) { MP.filtro = b.dataset.v; desenharTudo(); atualizarMapeamento(); },
@@ -1117,6 +1261,30 @@ const ACOES = {
   'ver-no-mapa'() { verNoMapa(); },
   mandar(b) { const rs = String(b.dataset.rs || '').split(',').filter((x) => x !== '').map(Number); if (rs.length) mandarPara(rs, b.dataset.m || ''); },
   excel() { excel(); },
+  // v0.7 (15.3)
+  'sr-abrir'() { SR.voltar = MP.modo; Object.assign(MP, { modo: 'sugestoes', m: null }); enquadrarSugestoes(); desenharTudo(); atualizarMapeamento(); },
+  'sr-fechar'() { return ACOES['ir-cidade'](); },
+  'sr-recarregar'() { return carregarSugestoes(true); },
+  'sr-ajustar'(b) {
+    const k = b.dataset.chave; const v = vendSug().find((x) => x.chave === k); if (!v) return;
+    if (SR.ajustar.has(k)) { SR.ajustar.delete(k); SR.marcadas.delete(k); } else { SR.ajustar.add(k); SR.marcadas.set(k, new Set(v.ruas.filter((x) => !x.aceita).map((x) => Number(x.r)))); }
+    atualizarMapeamento();
+  },
+  'sr-marcar'(b) {
+    const set = SR.marcadas.get(b.dataset.chave) || new Set(); const r = Number(b.dataset.r);
+    if (set.has(r)) set.delete(r); else set.add(r);
+    SR.marcadas.set(b.dataset.chave, set); atualizarMapeamento();
+  },
+  'sr-aceitar'(b) {
+    const k = b.dataset.chave; const v = vendSug().find((x) => x.chave === k); if (!v) return;
+    const rs = SR.ajustar.has(k) ? [...(SR.marcadas.get(k) || [])] : v.ruas.filter((x) => !x.aceita).map((x) => Number(x.r));
+    if (!rs.length) { CTX.toast('Marque pelo menos uma rua.'); return; }
+    aceitarSugestoes([{ chave: k, rs }], `Aceitar as ruas de ${nomeV(v.nome)}`);
+  },
+  'sr-aceitar-todas'() {
+    const itens = vendSug().map((v) => ({ chave: v.chave, rs: v.ruas.filter((x) => !x.aceita).map((x) => Number(x.r)) })).filter((it) => it.rs.length);
+    if (itens.length) aceitarSugestoes(itens, 'Aceitar todas as ruas sugeridas', { todas: true });
+  },
   async 'copiar-end'() {
     const f = MP.fichas.get(MP.m); if (!f) return;
     const p = f.porta;
@@ -1174,6 +1342,7 @@ if (typeof document !== 'undefined') {
 /** Só na demonstração: ?mp=<bairro|r:N|m:SP...> abre direto um nível (para conferir as telas). */
 export async function abrirDemoMapeamento(alvo) {
   if (!alvo) return;
+  if (alvo === 'sugestoes') { await carregarSugestoes(); return ACOES['sr-abrir'](); }
   if (alvo.startsWith('r:')) { const r = Number(alvo.slice(2)); await carregarRuasBbox(null, 'ruas'); return abrirRua(r); }
   if (alvo.startsWith('busca:')) {
     const q = decodeURIComponent(alvo.slice(6));

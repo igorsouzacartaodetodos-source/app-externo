@@ -30,6 +30,10 @@ export const E = {
   trocas: {},            // lead_id do aparelho -> lead_id final do servidor (mesclado/duplicado)
   persistido: null,      // navigator.storage.persist(): true = o Chrome não apaga a fila; false = pode apagar
   ruasDoDia: null,       // v0.6 (14.11 item 6): {data:'AAAA-MM-DD', lista:[{r, rua, bairro, progresso}]} que o líder mandou para hoje
+  confirmacoes: [],      // v0.7 (15.1): vendas confirmadas no CTN ainda não dispensadas pelo vendedor [{lead_id, nome, matricula, confirmada_em}]
+  retornosHoje: [],      // v0.7 (15.7): retornos_hoje do sync [{lead_id, nome, voltar_em, voltar_tipo, endereco, lat, lng, confirmado_em}]
+  confVistasAte: '',     // v0.7 (15.1): maior confirmada_em já mostrado (vai no sync como confirmacoes_vistas_ate)
+  cfg: {},               // v0.7: configuração do app vinda do servidor (regularização, retorno). Ver configDaResposta.
   chamar: null,          // só nos testes: troca a chamada de rede
 };
 
@@ -61,6 +65,12 @@ export const normTipoVenda = (t) => (t === 'migracao' ? 'migracao' : 'nova');
 export const RELACOES = ['Vizinho', 'Parente', 'Amigo', 'Colega de trabalho', 'Outro'];
 /** 14.3: resultado da batida de porta, para o histórico. */
 const TEXTO_PORTA = { ninguem: 'Sem atendimento', sem_interesse: 'Sem interesse', conversou: 'Atendimento realizado', ja_filiado: 'Já filiado', nao_existe: 'Endereço inexistente' };
+/** 15.2: resultado da oferta de regularização (evento regularizacao.resultado). */
+export const RESULTADOS_REG = {
+  regularizou_na_hora: 'Regularizou na hora', vai_regularizar: 'Vai regularizar depois', titular_ausente: 'Titular ausente',
+  recusou: 'Recusou', ja_em_dia: 'Informou que já está em dia',
+};
+const TEXTO_REG = RESULTADOS_REG;
 const TEXTO_RECUSA = {
   telefone_invalido: 'Telefone inválido',
   sem_lead_id: 'Venda sem identificação do cliente',
@@ -74,6 +84,10 @@ const TEXTO_RECUSA = {
   lead_nao_existe: 'Este lead não existe no servidor',
   resultado_invalido: 'Resultado da visita inválido',
   rua_invalida: 'Rua inválida',
+  // v0.7 (15.7): o servidor manda a mensagem formal (ev._mensagem); estes são a reserva
+  regularizacao_inativa: 'A regularização ainda não está liberada. Fale com o líder.',
+  matricula_obrigatoria: 'Falta a matrícula da residência',
+  agenda_incompleta: 'Este lead não tem retorno agendado para confirmar.',
 };
 export const textoRecusa = (m) => TEXTO_RECUSA[m] || (m ? String(m).replace(/_/g, ' ') : 'Recusado pelo servidor');
 
@@ -105,8 +119,104 @@ export async function iniciar({ demo = false, dadosDemo = null, db = null, chama
   E.precisaSenha = !!(await E.db.get('precisa_senha'));
   E.trocas = (await E.db.get('trocas_lead')) || {};
   E.ruasDoDia = ruasDeHoje(await E.db.get('ruas_do_dia'));
+  E.confirmacoes = (await E.db.get('confirmacoes')) || [];
+  E.confVistasAte = (await E.db.get('confirmacoes_vistas_ate')) || '';
+  E.retornosHoje = (await E.db.get('retornos_hoje')) || [];
+  E.cfg = { ...CFG_PADRAO, ...((await E.db.get('config_app')) || {}) };
   E.fila = await E.db.filaTodos();
   mudou();
+}
+
+// ---------- v0.7: configuração do app (contrato 15.2 e 15.4) ----------
+/** Padrões do contrato: regularização desligada até o Igor aprovar o roteiro; lembrete 60 min; raio 2 km. */
+export const CFG_PADRAO = { regularizacao_ativa: false, regularizacao_roteiro: '', regularizacao_link: 'https://negociacao.cartaodetodos.com.br', retorno_lembrete_min: 60, retorno_raio_km: 2 };
+const simNao = (v) => (typeof v === 'boolean' ? v : /^(sim|s|true|1)$/i.test(String(v == null ? '' : v).trim()));
+/**
+ * Lê a configuração do app numa resposta do login/sync. Aceita os nomes da CONFIG (REGULARIZACAO_ATIVA…) ou em
+ * minúsculas, no topo, em resp.config_app, resp.config ou resp.resumo, e o bloco resp.regularizacao {ativa, roteiro, link}.
+ * Devolve só o que veio (objeto vazio = nada mudou).
+ */
+export function configDaResposta(resp) {
+  if (!resp || typeof resp !== 'object') return {};
+  const fontes = [resp.resumo, resp.config, resp.config_app, resp].filter((x) => x && typeof x === 'object');
+  const pega = (...nomes) => { let v; for (const f of fontes) for (const n of nomes) if (f[n] !== undefined && f[n] !== null) v = f[n]; return v; };
+  const o = {};
+  const ca = resp.config_app && typeof resp.config_app === 'object' ? resp.config_app : {};
+  const rg = ca.regularizacao && typeof ca.regularizacao === 'object' ? ca.regularizacao : resp.regularizacao && typeof resp.regularizacao === 'object' ? resp.regularizacao : {};
+  const rt = ca.retorno && typeof ca.retorno === 'object' ? ca.retorno : {};
+  const at = rg.ativa !== undefined ? rg.ativa : pega('REGULARIZACAO_ATIVA', 'regularizacao_ativa');
+  if (at !== undefined) o.regularizacao_ativa = simNao(at);
+  const ro = rg.roteiro !== undefined ? rg.roteiro : pega('REGULARIZACAO_ROTEIRO', 'regularizacao_roteiro');
+  // 15.2a: o roteiro é JSON {abertura, perguntas:[3], descoberta, conduta} (texto ou objeto); guardado como texto
+  if (ro !== undefined) o.regularizacao_roteiro = (ro && typeof ro === 'object' ? JSON.stringify(ro) : String(ro || '')).slice(0, 4000);
+  const li = rg.link !== undefined ? rg.link : pega('REGULARIZACAO_LINK', 'regularizacao_link');
+  if (li !== undefined && /^https:\/\/[^\s]+$/i.test(String(li).trim())) o.regularizacao_link = String(li).trim();
+  const lm = Number(rt.lembrete_min ?? pega('RETORNO_LEMBRETE_MIN', 'retorno_lembrete_min'));
+  if (Number.isFinite(lm) && lm > 0 && lm <= 600) o.retorno_lembrete_min = lm;
+  const rk = Number(String(rt.raio_km ?? pega('RETORNO_RAIO_KM', 'retorno_raio_km') ?? '').replace(',', '.'));
+  if (Number.isFinite(rk) && rk > 0 && rk <= 50) o.retorno_raio_km = rk;
+  return o;
+}
+async function guardarConfig(o) {
+  if (!o || !Object.keys(o).length) return;
+  const novo = { ...E.cfg, ...o };
+  if (JSON.stringify(novo) === JSON.stringify(E.cfg)) return;
+  E.cfg = novo;
+  if (E.db) await E.db.set('config_app', Object.fromEntries(Object.entries(novo).filter(([k, v]) => CFG_PADRAO[k] !== v)));
+}
+/** 15.2a: a "Visita de relacionamento" só aparece com REGULARIZACAO_ATIVA = sim (roteiro vazio = o texto padrão da 15.2a). */
+export const regularizacaoAtiva = () => !!E.cfg.regularizacao_ativa;
+
+// ---------- v0.7: venda confirmada no CTN (15.1) ----------
+let aoConfirmar = null;
+/** O app avisa a tela/APK quando chegam confirmações novas (lista das novas). */
+export const quandoConfirmar = (fn) => { aoConfirmar = fn; };
+/** Junta as confirmacoes_novas do sync (sem repetir lead) e guarda o maior confirmada_em como "visto". Devolve as novas. */
+export async function receberConfirmacoes(lista) {
+  if (!Array.isArray(lista) || !lista.length) return [];
+  const ja = new Set(E.confirmacoes.map((c) => c.lead_id));
+  const novas = lista.filter((c) => c && c.lead_id && !ja.has(c.lead_id))
+    .map((c) => ({ lead_id: String(c.lead_id), nome: String(c.nome || ''), matricula: String(c.matricula || ''), confirmada_em: String(c.confirmada_em || ''), data_ctn: String(c.data_ctn || '') }));
+  const maior = lista.map((c) => String((c && c.confirmada_em) || '')).filter(Boolean).sort().pop() || '';
+  if (maior && maior > E.confVistasAte) { E.confVistasAte = maior; if (E.db) await E.db.set('confirmacoes_vistas_ate', maior); }
+  if (!novas.length) return [];
+  E.confirmacoes = [...E.confirmacoes, ...novas].slice(-20);
+  if (E.db) await E.db.set('confirmacoes', E.confirmacoes);
+  mudou();
+  if (aoConfirmar) try { aoConfirmar(novas); } catch (e) { console.error(e); }
+  return novas;
+}
+/** O vendedor tocou em "Entendi": o cartão some (o "visto" já foi guardado ao receber). */
+export async function dispensarConfirmacoes() {
+  E.confirmacoes = [];
+  if (E.db) await E.db.set('confirmacoes', []);
+  mudou();
+}
+/** Confirmações a mostrar (as de mais de 3 dias saem sozinhas). */
+export function confirmacoesParaMostrar(agora = new Date()) {
+  return E.confirmacoes.filter((c) => { const d = new Date(c.confirmada_em); return !Number.isFinite(d.getTime()) || agora - d < 3 * 86400000; });
+}
+/** 15.7: o item de retornos_hoje do servidor para este lead e este horário (null se não houver). */
+export function retornoDoServidor(l) {
+  if (!l) return null;
+  const t = new Date(String(l.voltar_em || '').length === 16 ? `${l.voltar_em}:00` : l.voltar_em).getTime();
+  return (E.retornosHoje || []).find((x) => x && x.lead_id === l.lead_id && new Date(String(x.voltar_em || '').length === 16 ? `${x.voltar_em}:00` : x.voltar_em).getTime() === t) || null;
+}
+/** O lead do retorno completado com o que o servidor mandou (endereço e posição da casa). */
+export function retornoCompleto(l) {
+  const x = retornoDoServidor(l);
+  if (!x) return l;
+  const semPos = l.lat == null || l.lat === '';
+  return { ...l, endereco: l.endereco || x.endereco || '', lat: semPos ? x.lat ?? null : l.lat, lng: semPos ? x.lng ?? null : l.lng };
+}
+/** 15.1: venda lançada há mais de 24 h sem confirmação → dias inteiros desde o lançamento (null = ainda não). */
+export function diasAguardandoCtn(l, agora = new Date()) {
+  if (!l || normStatus(l.status) !== 'venda') return null;
+  if (!l.venda_em && l.dias_aguardando_ctn != null && Number.isFinite(Number(l.dias_aguardando_ctn))) { const n = Math.floor(Number(l.dias_aguardando_ctn)); return n >= 1 ? n : null; }
+  const d = new Date(String(l.venda_em || '').length === 16 ? `${l.venda_em}:00` : l.venda_em);
+  if (!Number.isFinite(d.getTime())) return null;
+  const h = (agora - d) / 3600000;
+  return h > 24 ? Math.floor(h / 24) : null;
 }
 
 // ---------- Ruas do dia (14.11 item 6) ----------
@@ -155,12 +265,13 @@ export function textoEvento(ev) {
     case 'lead_novo': return 'Lead registrado';
     case 'contato': return `${MEIOS[ev.meio] || 'Contato'} · ${ev.falou ? 'com contato' : 'sem contato'}${ev.obs ? ` · ${ev.obs}` : ''}`;
     case 'cheguei': return 'Chegada no endereço';
-    case 'agendar': return `Retorno marcado: ${quandoCurto(ev.voltar_em)} · ${(MEIOS[ev.voltar_tipo] || '').toLowerCase()}`;
+    case 'agendar': return ev.confirmado ? (ev.voltar_em ? `Retorno reagendado e confirmado: ${quandoCurto(ev.voltar_em)}` : 'Retorno confirmado pelo vendedor') : `Retorno marcado: ${quandoCurto(ev.voltar_em)} · ${(MEIOS[ev.voltar_tipo] || '').toLowerCase()}`;
     case 'temperatura': return `Temperatura: ${TEMPS[ev.temperatura] || ev.temperatura}`;
     case 'venda': return `Venda lançada${ev.tipo_venda === 'migracao' ? ' (migração)' : ''} · aguardando CTN${ev.matricula ? ` · matrícula ${ev.matricula}` : ''}`;
     case 'porta': return `Visita registrada · ${TEXTO_PORTA[ev.resultado] || ev.resultado}${ev.numero ? ` · nº ${ev.numero}` : ''}`;
     case 'rua_concluida': return 'Rua concluída';
     case 'rua_reaberta': return 'Rua reaberta';
+    case 'regularizacao': return `Regularização registrada · ${TEXTO_REG[ev.resultado] || ev.resultado}`;
     case 'desfecho':
       if (ev.desfecho === 'fechou' || ev.desfecho === 'venda') return 'Venda lançada · aguardando CTN';
       if (ev.desfecho === 'perdido') return `Perdido · ${ev.motivo_perda === MOTIVO_OUTRO ? ev.motivo_texto : ev.motivo_perda}`;
@@ -190,7 +301,7 @@ function aplicar(l, ev) {
     case 'contato':
       if (ev.falou) { l.dias_sem_contato = 0; l.dias_para_vencer = VIDA_UTIL_DIAS; l.vence_em = isoLocal(somarDiasUteis(new Date(), VIDA_UTIL_DIAS)); }
       break;
-    case 'agendar': l.voltar_em = ev.voltar_em; l.voltar_tipo = ev.voltar_tipo; break;
+    case 'agendar': if (ev.voltar_em) { l.voltar_em = ev.voltar_em; l.voltar_tipo = ev.voltar_tipo; } break; // 15.7: confirmado sem horário = só confirma
     case 'temperatura': l.temperatura = ev.temperatura; break;
     case 'venda': {
       // 13.5: lead da carteira vira 'venda' com os dados que vieram; o telefone fica o do lead.
@@ -322,7 +433,7 @@ export async function corrigirLeadNovo(seq, campos, remover = []) {
   const ev = E.fila.find((e) => e.seq === seq);
   if (!ev) return;
   const novo = { ...ev, ...campos, evento_id: uuid(), _status: undefined, _motivo: undefined };
-  delete novo._status; delete novo._motivo;
+  delete novo._status; delete novo._motivo; delete novo._mensagem;
   remover.forEach((k) => { if (!(k in campos)) delete novo[k]; }); // ex.: trocou a rua da lista por 'usar o que digitei'
   await E.db.filaPut(novo);
   // Eventos do mesmo lead recusados porque o lead não existia voltam para a fila.
@@ -375,6 +486,7 @@ export async function entrar(chave, senha) {
   await E.db.set('ultima_chave', vendedor);
   await E.db.set('dono_fila', vendedor);
   if (Array.isArray(resp.ruas_do_dia)) await guardarRuasDoDia(resp.ruas_do_dia);
+  await guardarConfig(configDaResposta(resp));
   mudou();
   sincronizar('login');
   return resp;
@@ -454,7 +566,7 @@ export async function sair() {
   // I13: o Sair apaga também a sessão de líder guardada neste aparelho (líder que entrou para ajudar e esqueceu).
   await E.db.limparConta(['aparelho_id', 'ultima_chave']);
   recentes.clear();
-  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {}, ruasDoDia: null });
+  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {}, ruasDoDia: null, confirmacoes: [], confVistasAte: '', retornosHoje: [], cfg: { ...CFG_PADRAO } });
   try { window.dispatchEvent(new CustomEvent('cdt-sair')); } catch (_) { /* sem janela (teste) */ }
   mudou();
   return true;
@@ -525,6 +637,7 @@ export async function sincronizar(origem = '') {
       const lote = pendentes().slice(0, LOTE_MAX);
       const pedido = { token: E.sessao.token, eventos: lote.map(limpar) };
       if (E.plataforma) pedido.plataforma = E.plataforma;
+      if (E.confVistasAte) pedido.confirmacoes_vistas_ate = E.confVistasAte; // 15.1
       const resp = await chamar('sync', pedido, { timeoutMs: 60000 });
       if (!resp.ok) {
         const cod = codigoErro(resp);
@@ -544,6 +657,9 @@ export async function sincronizar(origem = '') {
       if (resp.resumo) { E.resumo = resp.resumo; await E.db.set('resumo', resp.resumo); }
       if (Array.isArray(resp.avisos)) { E.avisos = resp.avisos; await E.db.set('avisos', resp.avisos); }
       if (Array.isArray(resp.ruas_do_dia)) await guardarRuasDoDia(resp.ruas_do_dia);
+      await guardarConfig(configDaResposta(resp));
+      if (Array.isArray(resp.confirmacoes_novas)) await receberConfirmacoes(resp.confirmacoes_novas);
+      if (Array.isArray(resp.retornos_hoje)) { E.retornosHoje = resp.retornos_hoje; await E.db.set('retornos_hoje', resp.retornos_hoje); }
       const lk = linkDaResposta(resp);
       if (lk !== undefined && E.sessao && lk !== (E.sessao.link_cadastro || '')) { E.sessao.link_cadastro = lk; await E.db.set('sessao', E.sessao); }
       if (resp.rota && E.sessao) {
@@ -598,7 +714,7 @@ async function aplicarResultados(lote, resultados) {
       if (ev.cpf) locais = avisoCpf(locais, r.lead_id || ev.lead_id, String(r.motivo || ''));
     } else if (r.status === 'recusado') {
       progresso = true;
-      await E.db.filaPut({ ...ev, _status: 'recusado', _motivo: r.motivo || 'recusado' });
+      await E.db.filaPut({ ...ev, _status: 'recusado', _motivo: r.motivo || 'recusado', _mensagem: r.mensagem || '' });
     }
     // 'erro' (falha interna do servidor) ou status desconhecido: fica na fila e vai de novo no próximo sync.
   }

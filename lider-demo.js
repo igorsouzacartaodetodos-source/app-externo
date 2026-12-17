@@ -55,6 +55,9 @@ const VENDAS_MES = [19, 15, 11, 2];
 const MIGRACOES_MES = [2, 1, 1, 0];
 const INDICACOES_MES = [4, 2, 1, 0];
 const VENDAS_INDICACAO_MES = [1, 1, 0, 0];
+// v0.7 (15.2): visitas de relacionamento a filiados em atraso no mês (e, dentro delas, as regularizadas na hora)
+const REGULARIZACOES_MES = [5, 3, 1, 0];
+const REGULARIZACOES_NA_HORA_MES = [2, 1, 0, 0];
 
 let estado = null;
 
@@ -148,6 +151,7 @@ function camposMes(vendedores, data) {
       faltas: faltasV.length, projecao: Math.round(media * Math.max(0, du - faltasV.length)),
       lancadas_aguardando_ctn: estado.leads.filter((l) => l.status === 'venda' && l.vendedor === v.chave).length,
       migracoes: MIGRACOES_MES[i], indicacoes: INDICACOES_MES[i], vendas_de_indicacao: VENDAS_INDICACAO_MES[i],
+      regularizacoes: REGULARIZACOES_MES[i], regularizacoes_na_hora: REGULARIZACOES_NA_HORA_MES[i],
     });
     // produção diária: as vendas do vendedor espalhadas nos dias trabalhados (soma = vendas do mês)
     const diasV = producao.filter((p) => !diasFalta.has(p.data));
@@ -190,7 +194,7 @@ function painel(periodo = 'dia', data) {
   equipe.projecao_mes = mes.dias_uteis_passados ? Math.round((equipe.vendas_mes / mes.dias_uteis_passados) * mes.dias_uteis) : null;
   equipe.meta_mes = VEND.reduce((s, v) => s + num0(v.meta_mes), 0); // 14.7: soma das metas mensais
   if (m6) {
-    for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
+    for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao', 'regularizacoes', 'regularizacoes_na_hora']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
     const du = mes.dias_uteis; const dp = mes.dias_uteis_passados;
     const ref = du ? r1((equipe.meta_mes * dp) / du) : 0;
     Object.assign(equipe, {

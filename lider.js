@@ -648,7 +648,12 @@ ${medidorHero(e)}
     anelConversao(e.vendas_de_indicacao, e.indicacoes));
   const med = miniK('t-limao', 'calendar-event', 'Média por dia trabalhado', dec(e.media_dia), `${pl(e.dias_trabalhados, 'dia trabalhado', 'dias trabalhados')} (soma da equipe)`);
   const fal = miniK('t-lilas', 'calendar-x', 'Faltas no mês', fmt(e.faltas), 'Lançamento no detalhe de cada vendedor');
-  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${lanc}${ind}${med}${fal}</div></div>`;
+  // v0.7 (15.2): visitas de relacionamento a filiados em atraso. Só aparece quando o servidor manda; não é venda.
+  const temReg = e.regularizacoes != null;
+  const regNa = num(e.regularizacoes_na_hora); const regT = num(e.regularizacoes);
+  const reg = temReg ? miniK('t-azul', 'heart-handshake', 'Regularizações registradas', fmt(regT),
+    `${pl(regNa, 'na hora', 'na hora')} + ${fmt(Math.max(0, regT - regNa))} com outro resultado = ${fmt(regT)} · não somadas às vendas`) : '';
+  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${lanc}${ind}${med}${fal}${reg}</div></div>`;
   const ru = r.ruas;
   const ruas = ru ? `<div class="card mes-ruas"><div class="lbl">Ruas e visitas</div>${ru.indisponivel ? '<div class="sub">Dados das ruas indisponíveis no momento.</div>' : `${parRuas(ru)}${parVisitas(ru)}`}</div>` : '';
   // "As partes somam o total" (Igor 09/12): a conta inteira, recolhida
@@ -666,6 +671,7 @@ ${conta('Projeção', `média por dia trabalhado × dias úteis do mês, menos f
 ${conta('Média por dia trabalhado', `${fmt(e.vendas_mes)} ÷ ${fmt(e.dias_trabalhados)} = ${dec(e.media_dia)}`)}
 ${conta('Vendas lançadas aguardando confirmação no CTN', `${esc(soma(vs, 'lancadas_aguardando_ctn', e.lancadas_aguardando_ctn))} (separadas: nunca somadas às vendas)`)}
 ${conta('Faltas', esc(soma(vs, 'faltas', e.faltas)))}
+${temReg ? conta('Regularizações registradas', `${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; na hora: ${esc(soma(vs, 'regularizacoes_na_hora', e.regularizacoes_na_hora))} (visitas de relacionamento a filiados em atraso; não contam como venda)`) : ''}
 ${ru && !ru.indisponivel ? conta('Ruas', `${fmt(ru.em_andamento)} em andamento + ${fmt(ru.concluidas_mes)} concluídas no mês = ${fmt(num(ru.em_andamento) + num(ru.concluidas_mes))}`) : ''}
 ${ru && !ru.indisponivel ? conta('Visitas', `${fmt(ru.alvos_batidos_mes)} em ex-filiados elegíveis + ${fmt(Math.max(0, num(ru.portas_batidas_mes) - num(ru.alvos_batidos_mes)))} nas demais residências = ${fmt(ru.portas_batidas_mes)}`) : ''}
 ${Array.isArray(r.producao_diaria) ? conta('Vendas por dia', `soma dos dias = ${fmt(r.producao_diaria.reduce((s, d) => s + num(d.total), 0))} · vendas confirmadas do mês = ${fmt(e.vendas_mes)}`) : ''}

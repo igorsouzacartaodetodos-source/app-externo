@@ -160,3 +160,30 @@
   .mp .fg{grid-template-columns:minmax(0,1fr)}.mp .fc.w2{grid-column:auto}
   .mp .filtros button{font-size:11px}
 }
+
+/* ---------- v0.7 (15.3) ruas sugeridas pela análise noturna (pastel) ---------- */
+.mp .sr-entrada{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;border:1px solid #D5E1EA;background:#F3F7FA;box-shadow:none;cursor:pointer;font:inherit;color:inherit;text-align:left}
+.mp .sr-ent-ic{width:40px;height:40px;flex:none;border-radius:13px;background:#D5E1EA;color:#33546A;display:flex;align-items:center;justify-content:center;font-size:21px}
+.mp .sr-ent-n{display:block;font-size:16px;margin-top:2px}
+.mp .sr-voltar{display:inline-flex;align-items:center;gap:4px;margin:0 0 10px;padding:0;border:0;background:none;cursor:pointer;font-size:13px}
+.mp .sr-topo{background:#F3F7FA;border:1px solid #D5E1EA;box-shadow:none}
+.mp .sr-selo{flex:none;padding:4px 10px;border-radius:10px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.mp .sr-analise{background:#E2F0AE;color:#43601A}
+.mp .sr-regra{background:#E2DEEE;color:#534A70}
+.mp .sr-ok{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;font-weight:600;color:#1E6B44}
+.mp .sr-obs{padding:10px 14px;border-radius:16px;background:#FBF5E6;color:#5A4A1E;font-size:12.5px;line-height:1.4}
+.mp .sr-obs p{margin:0}.mp .sr-obs p+p{margin-top:6px}
+.mp .sr-v .av{width:36px;height:36px;font-size:13px}
+.mp .sr-cor{width:6px;height:36px;border-radius:3px;flex:none}
+.mp .sr-ruas{list-style:none;margin:10px 0 0;padding:0}
+.mp .sr-ruas li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid #EEF1EC}
+.mp .sr-ruas li:first-child{border-top:0}
+.mp .sr-ruas li.aceita{opacity:.72}
+.mp .sr-n{flex:none;width:24px;height:24px;border-radius:8px;color:#fff;font-weight:700;font-size:12.5px;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.mp .sr-mot{display:block;margin-top:3px;font-size:12px;line-height:1.35;color:#5E6F65}
+.mp .sr-tag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;background:#EEF1EC;color:#5E6F65}
+.mp .sr-tag-ok{background:#CBE6D5;color:#1E6B44}
+.mp .sr-chk{flex:none;width:24px;height:24px;margin-top:1px;border-radius:7px;border:1.5px solid #A3AFA8;background:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;color:#fff}
+.mp .sr-chk.on{background:#0F3D2E;border-color:#0F3D2E}
+.mp .sr-v .btn[disabled]{opacity:.5}
+.sr-pino{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:#fff;font-weight:700;font-size:11.5px;border:2px solid #fff;box-shadow:0 1px 4px rgba(15,61,46,.3)}

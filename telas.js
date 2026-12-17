@@ -3,7 +3,8 @@
 import { ic } from './icones.js';
 import { htmlEndereco } from './endereco.js';
 import { cepBonito } from './ruas.js';
-import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, vendasAguardando, ehLider, linkCadastro, MEIOS, TEMPS, TIPOS_VENDA, ruasDoDia } from './estado.js';
+import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, vendasAguardando, ehLider, linkCadastro, MEIOS, TEMPS, TIPOS_VENDA, ruasDoDia, confirmacoesParaMostrar, diasAguardandoCtn, retornoDoServidor, retornoCompleto } from './estado.js';
+import { retornosVisitaHoje, proximoRetornoVisita, situacaoRetorno, chaveRetorno, horaH, RET } from './retorno.js';
 import { cartaoRuasPerto } from './portas-tela.js';
 import { VERSAO, VIDA_UTIL_DIAS, AVISO_VENDEDOR_DIA } from './config.js';
 import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, amanhaDe, quandoCurto, quandoHistorico, telefoneBonito, plural, nomeDia, mascararTelefone } from './util.js';
@@ -119,6 +120,47 @@ ${rodapeDemo()}
 }
 
 // ---------- 2. Meu dia ----------
+/** 15.1: "Venda confirmada no CTN: <nome>" (cartão de destaque até o vendedor tocar em Entendi). */
+export function cartaoConfirmadas() {
+  const lista = confirmacoesParaMostrar();
+  if (!lista.length) return '';
+  const linha = (c) => {
+    const d = data(c.confirmada_em);
+    const quando = d ? (mesmoDia(d, new Date()) ? `hoje ${hora(d)}` : quandoHistorico(c.confirmada_em)) : '';
+    return `<div class="cc-linha"><b>Venda confirmada no CTN: ${esc(c.nome || 'cliente')}</b><span>${esc([c.matricula ? `Matrícula ${c.matricula}` : '', quando].filter(Boolean).join(' · '))}</span></div>`;
+  };
+  return `<div class="card conf-ctn" role="status"><span class="cc-ic" aria-hidden="true">${ic('circle-check')}</span><div class="flex1">${lista.map(linha).join('')}</div><button type="button" class="link-mini" data-acao="conf-ok">Entendi</button></div>`;
+}
+
+/** 15.4: cartão fixo do retorno de visita de hoje: endereço, "Permaneça na região", lembrete com Confirmar/Reagendar. */
+export function cartaoRetornoFixo(agora = new Date()) {
+  const lista = carteira();
+  const l0 = proximoRetornoVisita(lista, agora);
+  if (!l0) return '';
+  const l = retornoCompleto(l0);
+  const srv = retornoDoServidor(l0);
+  const d = data(l.voltar_em);
+  const sit = situacaoRetorno(l, agora, Number(E.cfg.retorno_lembrete_min) || 60);
+  const ch = chaveRetorno(l);
+  const confirmado = !!(RET.confirmados[ch] || (srv && srv.confirmado_em)); // 15.7: confirmado_em do servidor (reagendar zera)
+  const aviso = RET.avisos[ch];
+  const local = [l.endereco, l.bairro].filter(Boolean).join(' · ') || 'Endereço não informado';
+  const outros = retornosVisitaHoje(lista, agora).filter((x) => x !== l0 && data(x.voltar_em) > agora);
+  const id = esc(l.lead_id);
+  let acao = '';
+  if (confirmado) acao = `<div class="rf-ok">${ic('circle-check')}<span class="flex1">Ida confirmada</span><button type="button" class="btn btn-p b-out" style="width:auto" data-acao="ret-rota" data-id="${id}">${ic('route')} Abrir rota</button></div>`;
+  else if (sit === 'lembrete') {
+    acao = `<div class="rf-lembrete"><b>Retorno às ${esc(horaH(d))} com ${esc(String(l.nome || '').replace(/\.+$/, ''))}. Confirmar ida?</b>
+<div class="row" style="gap:8px;margin-top:9px"><button type="button" class="btn btn-p b-lime flex1" data-acao="ret-confirmar" data-id="${id}">${ic('check')} Confirmar</button><button type="button" class="btn btn-p b-out flex1" data-acao="ret-reagendar" data-id="${id}">${ic('calendar')} Reagendar</button></div></div>`;
+  }
+  return `<div class="card ret-fixo" id="ret-fixo">
+<a class="row" href="#lead/${encodeURIComponent(l.lead_id)}" style="gap:12px"><span class="rf-ic" aria-hidden="true">${ic('calendar-event')}</span><span class="flex1"><b class="rf-t">Retorno agendado às ${esc(horaH(d))}</b><span class="sub linha1" style="margin:0;display:block">${esc(local)}</span></span>${ic('chevron-right')}</a>
+<div class="rf-regiao">${ic('map-pin')} Permaneça na região durante o dia</div>
+${aviso ? `<div class="rf-aviso">${ic('alert-triangle')} ${esc(aviso)}</div>` : ''}${acao}
+${outros.length ? `<div class="rf-mais">${outros.length === 1 ? 'Mais 1 retorno de visita hoje' : `Mais ${outros.length} retornos de visita hoje`} · ${outros.map((x) => esc(horaH(data(x.voltar_em)))).join(', ')}</div>` : ''}
+</div>`;
+}
+
 function cardRetorno(l, aberto) {
   const d = data(l.voltar_em);
   const passou = d && d < new Date();
@@ -150,6 +192,8 @@ export function telaDia() {
   return `<main class="wrap">
 <div class="row entre"><div><h1>Meu dia</h1><div class="sub">${esc(diaLongo(hoje))}</div></div>${tagSync()}</div>
 <div id="cartao-rota"></div>
+${cartaoConfirmadas()}
+${cartaoRetornoFixo()}
 ${cardVendas()}
 <div class="row" style="gap:10px;margin-top:12px"><a href="#anotar" class="btn b-dark btn-p flex1">${ic('user-plus')} Adicionar lead</a><a href="#venda" class="btn b-lime btn-p flex1">${ic('trophy')} Registrar venda</a></div>
 ${cartaoRuasPerto()}
@@ -247,7 +291,8 @@ function cardCarteira(l, estilo) {
   if (estilo === 'retorno') {
     corpo = `<div class="row">${avatar(l)}<div class="flex1"><div class="nome">${esc(l.nome)}</div><div class="sub linha1" style="margin:0">${esc(l.bairro)}</div>${marcas(l) ? `<div style="margin-top:6px">${marcas(l)}</div>` : ''}</div><div style="text-align:right"><div style="font-weight:700;white-space:nowrap">${esc(quandoCurto(l.voltar_em))}</div>${tagTemp(l.temperatura).replace('class="tag', 'style="margin:4px 0 0" class="tag')}</div></div>`;
   } else {
-    const sub = l.status === 'venda' ? 'venda lançada · aguardando CTN' : l.status === 'venda_confirmada' ? 'venda confirmada no CTN' : linhaContato(l);
+    const dAg = diasAguardandoCtn(l);
+    const sub = l.status === 'venda' ? (dAg ? `Aguardando confirmação no CTN há ${plural(dAg, 'dia', 'dias')}` : 'venda lançada · aguardando CTN') : l.status === 'venda_confirmada' ? 'venda confirmada no CTN' : linhaContato(l);
     corpo = `<div class="row">${avatar(l)}<div class="flex1"><div class="nome">${esc(l.nome)}</div><div class="sub linha1" style="margin:0">${esc([l.bairro, sub].filter(Boolean).join(' · '))}</div></div>${tagTemp(l.temperatura).replace('class="tag', 'style="margin:0" class="tag')}</div>
 ${marcas(l) ? `<div style="margin-top:8px">${marcas(l)}</div>` : ''}${visivelAtivo(l) ? barraVida(l) : ''}`;
   }
@@ -338,7 +383,7 @@ ${avatar(l, 'style="width:64px;height:64px;border-radius:20px;font-size:22px;mar
 ${aberto ? `<div class="row" style="margin-top:14px;gap:10px"><button type="button" class="btn b-dark btn-p flex1" data-acao="visita" data-id="${id}">${ic('clipboard-check')} Registrar visita</button><button type="button" class="btn b-lime btn-p flex1" data-acao="venda" data-id="${id}">${ic('trophy')} Venda</button></div>` : ''}
 <div class="row" style="margin-top:10px;gap:10px"><a class="btn b-out btn-p flex1" href="tel:${esc(l.telefone)}">${ic('phone')} Ligar</a><a class="btn b-out btn-p flex1" href="${zap(l.telefone)}" target="_blank" rel="noopener">${ic('brand-whatsapp')} WhatsApp</a></div>
 ${aberto ? `<div style="margin-top:10px">${botaoCadastro()}</div>` : ''}</div>
-${l.status === 'venda' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#F3FBD9"><div class="row" style="gap:10px"><span style="font-size:24px;color:#4E6B00">${ic('trophy')}</span><div><b style="font-size:15px">Venda lançada${l.tipo_venda === 'migracao' ? ' (migração)' : ''} · aguardando CTN</b><div class="sub" style="margin:2px 0 0">${vendaEm ? `${esc(quandoHistorico(vendaEm))} · ` : ''}${l.matricula ? `matrícula ${esc(l.matricula)} · ` : ''}só conta quando aparecer no CTN.</div></div></div></div>` : ''}
+${l.status === 'venda' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#F3FBD9"><div class="row" style="gap:10px"><span style="font-size:24px;color:#4E6B00">${ic('trophy')}</span><div><b style="font-size:15px">Venda lançada${l.tipo_venda === 'migracao' ? ' (migração)' : ''} · aguardando CTN</b><div class="sub" style="margin:2px 0 0">${vendaEm ? `${esc(quandoHistorico(vendaEm))} · ` : ''}${l.matricula ? `matrícula ${esc(l.matricula)} · ` : ''}só conta quando aparecer no CTN.</div>${diasAguardandoCtn(l) ? `<div class="sub" style="margin:4px 0 0;color:#6B5114">${ic('hourglass-high')} Aguardando confirmação no CTN há ${plural(diasAguardandoCtn(l), 'dia', 'dias')}</div>` : ''}</div></div></div>` : ''}
 ${l.status === 'venda_confirmada' ? `<div class="card" style="margin-top:12px;padding:14px 16px;background:#E4F3E8"><b style="font-size:15px;color:#14532D">${ic('circle-check')} Venda confirmada no CTN</b></div>` : ''}
 ${aberto ? `<div class="card" style="margin-top:12px;padding:12px 16px"><div class="row entre"><div><b style="font-size:14px">Retorno</b><div class="sub" style="margin:2px 0 0">${ret ? `${esc(quandoCurto(l.voltar_em))} · ${esc((MEIOS[l.voltar_tipo] || '').toLowerCase())}` : 'Nenhum marcado'}</div></div><button type="button" class="btn btn-p b-out" style="width:auto" data-acao="agendar" data-id="${id}">${ic('calendar')} ${ret ? 'Mudar' : 'Marcar'}</button></div></div>
 <div class="card" style="margin-top:10px;padding:14px 16px">
@@ -460,7 +505,7 @@ ${E.precisaSenha && !E.demo ? `<div class="banner banner-alerta">Sessão expirad
 ${E.persistido === false && !E.demo ? `<div class="banner banner-alerta">${ic('alert-triangle')} Este navegador pode apagar os dados do app se o celular ficar sem espaço. Envie a fila sempre que tiver sinal e instale o app na tela inicial.</div>` : ''}
 <button type="button" class="btn b-dark" style="margin-top:10px" data-acao="enviar" ${E.sincronizando ? 'disabled' : ''}>${ic('send')} Enviar agora</button>
 
-${r.length ? `<div class="lbl" style="color:#A8301F">Precisam de você</div>${r.map((ev) => `<div class="card" style="padding:12px 16px;margin-bottom:8px"><div style="font-weight:700">${esc(ev.tipo === 'lead_novo' ? `Lead novo: ${ev.nome || ''}` : rotuloEvento(ev))}</div><div class="sub" style="margin:2px 0 8px">${esc(textoRecusa(ev._motivo))}</div><div class="row" style="gap:8px">${ev.tipo === 'lead_novo' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ev.tipo === 'venda' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir-venda" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ''}<button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${ev.seq}">${ic('trash')} Descartar</button></div></div>`).join('')}` : ''}
+${r.length ? `<div class="lbl" style="color:#A8301F">Precisam de você</div>${r.map((ev) => `<div class="card" style="padding:12px 16px;margin-bottom:8px"><div style="font-weight:700">${esc(ev.tipo === 'lead_novo' ? `Lead novo: ${ev.nome || ''}` : rotuloEvento(ev))}</div><div class="sub" style="margin:2px 0 8px">${esc(ev._mensagem || textoRecusa(ev._motivo))}</div><div class="row" style="gap:8px">${ev.tipo === 'lead_novo' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ev.tipo === 'venda' ? `<button type="button" class="btn btn-p b-dark" data-acao="corrigir-venda" data-seq="${ev.seq}">${ic('pencil')} Corrigir</button>` : ''}<button type="button" class="btn btn-p b-perigo" data-acao="descartar" data-seq="${ev.seq}">${ic('trash')} Descartar</button></div></div>`).join('')}` : ''}
 
 <div class="lbl">Minha conta</div>
 <div class="card lista-conta">
@@ -481,5 +526,6 @@ function rotuloEvento(ev) {
   const t = { contato: 'Contato', cheguei: 'Cheguei', agendar: 'Retorno', temperatura: 'Temperatura', desfecho: 'Desfecho', editar: 'Correção', venda: 'Venda', porta: 'Visita registrada', rua_concluida: 'Rua concluída', rua_reaberta: 'Rua reaberta' }[ev.tipo] || ev.tipo;
   if (ev.tipo === 'porta' && !l) return `${t} · nº ${ev.numero || ''}${ev.m ? ` · ${ev.m}` : ''}`;
   if (ev.tipo === 'rua_concluida' || ev.tipo === 'rua_reaberta') return t;
+  if (ev.tipo === 'regularizacao') return `Visita de relacionamento · ${ev.matricula || ''}`; // 15.2a
   return `${t} · ${nome}`;
 }

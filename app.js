@@ -8,24 +8,28 @@ import {
   checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, ehLider, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
   pedirArmazenamentoPersistente, definirPlataforma, quandoMudarRota, idFinal,
   linkCadastro, montarIndicacao, RELACOES, normTipoVenda, online, ruasDoDia, guardarRuasDoDia,
+  quandoConfirmar, dispensarConfirmacoes, RESULTADOS_REG, retornoCompleto,
 } from './estado.js';
 import { mensagemErro } from './api.js';
 import {
-  temPortas, portaPorMatricula, ruaDaMemoria, buscarPortas, buscarCpf, registrarPorta, registrarRua, leadDaPorta, RESULTADOS_PORTA,
+  memoriaPortas, temPortas, portaPorMatricula, ruaDaMemoria, buscarPortas, buscarCpf, registrarPorta, registrarRua, leadDaPorta, RESULTADOS_PORTA,
   buscarPortasRua, ruaCarregada,
 } from './portas.js';
 import {
   UIP, telaPortas, telaPorta, htmlListaPortas, montarMapaPortas, desenharPortasNoMapa, soltarMapaPortas, htmlFolhaBater,
-  UIR, telaRuasDia, htmlListaRuasDia, montarMapaRuasDia, desenharRuasDiaNoMapa, soltarMapaRuasDia,
+  UIR, telaRuasDia, htmlListaRuasDia, montarMapaRuasDia, desenharRuasDiaNoMapa, soltarMapaRuasDia, REG, htmlTelaCliente,
 } from './portas-tela.js';
-import { ruaDoItem, posicaoCasa } from './ruas.js';
+import { novoFluxo, moverFluxo, roteiroDe, htmlPassoRelacionamento, montarEventoRegularizacao } from './regularizacao.js';
+import { RET, proximoRetornoVisita, situacaoRetorno, chaveRetorno, avisoRegiao, linkRota, horaH } from './retorno.js';
+import { ordemDeVisita, pontosDaRua } from './ordem.js';
+import { ruaDoItem, posicaoCasa, carregarRuas } from './ruas.js';
 import {
   telaEntrar, telaDia, telaAnotar, telaCarteira, telaLead, telaEu, blocoQuando, proximosDias,
   telaVendaEscolha, telaVenda, listaVendaCarteira, cartaoRota,
 } from './telas.js';
 import {
   rotaDisponivel, iniciarRota, pararRota, estadoRota, pedirPermissoes, pedirIgnorarBateria, abrirConfigApp, enviarRotaAgora,
-  abrirLinkExterno, posicaoAtual,
+  abrirLinkExterno, posicaoAtual, notificar,
 } from './nativo.js';
 import { iniciarLider, desenharLider } from './lider.js';
 import { htmlEndereco, ligarEndereco, camposEndereco, estadoDoLead } from './endereco.js';
@@ -503,6 +507,9 @@ ${blocoQuando('ag', { tipo: st.tipo })}
       if (q.erro) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(q.erro)}</div>`; return; }
       fecharFolha();
       await registrar('agendar', { lead_id: l.lead_id, ...q });
+      // 15.7: reagendar zera a confirmação da ida
+      for (const k of Object.keys(RET.confirmados)) if (k.startsWith(`${l.lead_id}|`)) delete RET.confirmados[k];
+      guardarRet();
       pedirPermissaoLembrete();
       toast(`Retorno marcado: ${hora(data(q.voltar_em))}`);
     });
@@ -924,6 +931,7 @@ async function carregarRuasDiaAgora({ forcar = false } = {}) {
     await guardarRuasDoDia(await md.ruasDoDiaDemo(String(E.sessao?.vendedor?.chave || 'TG99')));
     if (rota.nome === 'ruas-dia') { desenhar(true); return; }
   }
+  calcularOrdem(forcar);
   const faltam = ruasDoDia().map((x) => Number(x.r)).filter((r) => forcar || (!ruaCarregada(r) && !UIR.pedidas.has(r)));
   if (!faltam.length) return;
   UIR.etapa = 'casas'; UIR.erro = '';
@@ -933,6 +941,21 @@ async function carregarRuasDiaAgora({ forcar = false } = {}) {
     if (!resp || !resp.ok) { UIR.erro = mensagemErro(resp) || 'Não foi possível buscar as residências agora. Toque em atualizar.'; UIR.pedidas.delete(r); }
   }
   UIR.etapa = '';
+  if (rota.nome === 'ruas-dia') atualizarListaRuasDia();
+}
+/** 15.3: ordem de visita das ruas do dia pelo menor caminho a partir da posição (vizinho mais próximo; cálculo no app). */
+let ordemChave = '';
+async function calcularOrdem(forcar = false) {
+  const lista = ruasDoDia();
+  if (!lista.length) { UIR.ordem = null; ordemChave = ''; return; }
+  const chave = lista.map((x) => x.r).join(',');
+  if (!forcar && UIR.ordem && chave === ordemChave) return;
+  ordemChave = chave;
+  const idx = await carregarRuas();
+  const pos = DEMO ? (await import('./demo.js')).CENTRO_DEMO : ((await posicaoAtual({ maxIdadeMs: 10 * 60000 })) || gpsPortas || null);
+  const ruas = lista.map((x) => ({ r: x.r, pts: idx ? pontosDaRua(idx, x.r) : [] }));
+  const ok = pos && pos.lat != null;
+  UIR.ordem = { origem: ok ? 'posicao' : 'lider', lista: ordemDeVisita(ok ? pos : null, ruas), centro: ok ? { lat: Number(pos.lat), lng: Number(pos.lng) } : null };
   if (rota.nome === 'ruas-dia') atualizarListaRuasDia();
 }
 async function atualizarRuasDia() {
@@ -994,6 +1017,93 @@ function folhaBater(alvo) {
       desenhar(false);
     });
   });
+}
+
+// ---------- v0.7 (contrato 15.2a): Visita de relacionamento ----------
+/** 3 passos, um por tela (abertura, sondagem com 3 perguntas, descoberta), depois o código e os 5 resultados. */
+function folhaRelacionamento(p, inicial = {}) {
+  const st = { ...novoFluxo(), ...inicial };
+  const nPerg = roteiroDe(E.cfg).perguntas.length;
+  const vendedor = DEMO ? 'Rafael' : ((E.sessao && E.sessao.vendedor && E.sessao.vendedor.nome) || '');
+  renovarGpsPortas();
+  const pintar = (f) => { f.querySelector('#rel-corpo').innerHTML = htmlPassoRelacionamento(st, p, E.cfg, { vendedor }); f.scrollTop = 0; };
+  abrirFolha('folha-relacionamento', '<div id="rel-corpo"></div>', (f) => {
+    pintar(f);
+    let gravando = false;
+    f.addEventListener('input', (e) => { if (e.target.id === 'rel-nec') st.necessidade = e.target.value; });
+    f.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-acao]'); if (!b || b.disabled) return;
+      const a = b.dataset.acao;
+      if (a === 'rel-avancar') { moverFluxo(st, 1, nPerg); pintar(f); return; }
+      if (a === 'rel-voltar') { moverFluxo(st, -1, nPerg); pintar(f); return; }
+      if (a === 'rel-ouviu') { st.ouviu[st.pergunta] = b.dataset.v; pintar(f); return; }
+      if (a === 'rel-tipo') { st.necessidade_tipo = st.necessidade_tipo === b.dataset.v ? '' : b.dataset.v; pintar(f); return; }
+      if (a !== 'reg-res' || gravando) return;
+      const precisa = st.ouviu.includes('precisa');
+      const gps = gpsPortas && gpsPortas.lat != null ? { lat: gpsPortas.lat, lng: gpsPortas.lng } : null;
+      const r = montarEventoRegularizacao(p, b.dataset.v, {
+        obs: (f.querySelector('#reg-obs') || {}).value || '', gps,
+        necessidade_tipo: precisa ? st.necessidade_tipo : '', necessidade: precisa ? st.necessidade : '',
+      });
+      if (r.erro) { f.querySelector('#f-erro').innerHTML = `<div class="ajuda ruim">${esc(r.erro)}</div>`; return; }
+      gravando = true;
+      await registrar('regularizacao', r.campos);
+      REG.set(String(p.m), b.dataset.v);
+      fecharFolha();
+      toast(`Visita de relacionamento registrada · ${RESULTADOS_REG[b.dataset.v]}`, 'heart-handshake');
+      desenhar(false);
+    });
+  });
+}
+
+// ---------- v0.7 (15.6, só demonstração): tela virada para o cliente ----------
+function abrirTelaCliente() {
+  fecharTelaCliente();
+  const d = document.createElement('div'); d.id = 'camada-cliente'; d.innerHTML = htmlTelaCliente();
+  document.body.appendChild(d);
+  const bt = d.querySelector('[data-acao="fechar-cliente"]'); bt && bt.focus({ preventScroll: true });
+}
+function fecharTelaCliente() { const d = document.getElementById('camada-cliente'); if (d) d.remove(); }
+
+// ---------- v0.7 (15.4): retorno agendado ----------
+async function carregarRet() {
+  const agora = Date.now();
+  const limpar = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => { const d = data(k.split('|')[1]); return d && agora - d.getTime() < 2 * 86400000; }));
+  RET.confirmados = limpar(await E.db.get('retornos_confirmados'));
+  RET.avisos = limpar(await E.db.get('retorno_avisos'));
+}
+async function guardarRet() {
+  await E.db.set('retornos_confirmados', RET.confirmados);
+  await E.db.set('retorno_avisos', RET.avisos);
+}
+async function abrirRotaRetorno(l) {
+  const url = linkRota(retornoCompleto(l));
+  if (!url) { toast('Endereço sem localização. Confira o endereço na ficha do lead.', 'alert-triangle'); return; }
+  if (DEMO) { toast('Demonstração: a rota não abre', 'info-circle'); return; }
+  const r = await abrirLinkExterno(url);
+  if (!r.aberto) toast('Não foi possível abrir a rota agora. Tente novamente.', 'alert-triangle');
+}
+async function confirmarRetorno(l) {
+  await registrar('agendar', { lead_id: l.lead_id, confirmado: true }); // 15.7: sem horário = só confirma a ida
+  RET.confirmados[chaveRetorno(l)] = Date.now();
+  await guardarRet();
+  toast('Ida confirmada', 'circle-check');
+  desenhar(false);
+  await abrirRotaRetorno(l);
+}
+/** Aviso único por retorno: depois das 12h, longe mais que RETORNO_RAIO_KM do endereço. Sem posição: nada. */
+async function checarRegiao() {
+  if (!E.sessao) return;
+  const l = proximoRetornoVisita(carteira());
+  if (!l || RET.avisos[chaveRetorno(l)]) return;
+  const pos = DEMO ? (await import('./demo.js')).CENTRO_DEMO : ((await posicaoAtual({ maxIdadeMs: 10 * 60000 })) || gpsPortas);
+  const av = avisoRegiao(retornoCompleto(l), pos, new Date(), Number(E.cfg.retorno_raio_km) || 2);
+  if (!av) return;
+  RET.avisos[chaveRetorno(l)] = av.texto;
+  await guardarRet();
+  if (!DEMO) toast(av.texto, 'map-pin'); // na demonstração o aviso fica só no cartão
+  if (!DEMO) notificar({ titulo: 'Retorno agendado', texto: av.texto, id: `regiao-${chaveRetorno(l)}` });
+  if (rota.nome === 'dia') desenhar(false);
 }
 
 /** Conversou: confirma nome/telefone/temperatura, cria o lead (origem porta) e abre a visita passo a passo no Resultado. */
@@ -1228,6 +1338,14 @@ const acoes = {
   },
   async 'rua-reabrir'(b) { await registrarRua(b.dataset.r, false); toast('Rua reaberta'); atualizarListaPortas(); },
   bater(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaBater({ p }); },
+  // v0.7
+  'conf-ok'() { return dispensarConfirmacoes(); },
+  regularizar(b) { const p = portaPorMatricula(b.dataset.m); if (p) folhaRelacionamento(p); },
+  'mostrar-cliente'() { abrirTelaCliente(); },
+  'fechar-cliente'() { fecharTelaCliente(); },
+  'ret-confirmar'(b) { const l = lead(b.dataset.id); if (l) return confirmarRetorno(l); },
+  'ret-reagendar'(b) { const l = lead(b.dataset.id); if (l) folhaAgendar(l); },
+  'ret-rota'(b) { const l = lead(b.dataset.id); if (l) return abrirRotaRetorno(l); },
   'porta-fora'() { folhaPortaFora(); },
   async 'ver-cpf'(b) {
     b.disabled = true;
@@ -1368,12 +1486,17 @@ async function checarLembretes() {
     if (!d) continue;
     const falta = d.getTime() - agora;
     const chave = `${l.lead_id}|${l.voltar_em}`;
-    if (falta <= LEMBRETE_ANTES_MIN * 60000 && falta > -5 * 60000 && !avisados[chave]) {
+    const ehVisita = l.voltar_tipo === 'visita';
+    const antesMin = ehVisita ? (Number(E.cfg.retorno_lembrete_min) || 60) : LEMBRETE_ANTES_MIN; // 15.4
+    if (falta <= antesMin * 60000 && falta > -5 * 60000 && !avisados[chave]) {
       avisados[chave] = agora; mudou = true;
       const tipo = (MEIOS[l.voltar_tipo] || 'retorno').toLowerCase();
-      const titulo = `${hora(d)} · ${l.nome}`;
+      const titulo = ehVisita ? `Retorno às ${horaH(d)} com ${String(l.nome || '').replace(/\.+$/, '')}. Confirmar ida?` : `${hora(d)} · ${l.nome}`;
       const corpo = `${tipo === 'visita' ? 'Visita' : tipo === 'whatsapp' ? 'Chamar no WhatsApp' : 'Ligar'} · ${l.bairro || ''}`;
-      toast(`Daqui a pouco: ${titulo}`, 'bell-ringing');
+      toast(ehVisita ? titulo : `Daqui a pouco: ${titulo}`, 'bell-ringing');
+      if (ehVisita && rota.nome === 'dia') desenhar(false); // o cartão fixo mostra Confirmar/Reagendar
+      const nat = await notificar({ titulo, texto: corpo, id: chave, extra: { lead_id: l.lead_id } });
+      if (nat.disponivel) continue;
       if (permissaoLembrete() === 'granted') {
         try {
           const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
@@ -1398,14 +1521,21 @@ async function comecar() {
     await iniciar({ demo: DEMO, dadosDemo: dados });
     await iniciarLider({ db: E.db, demo: DEMO });
     if (!DEMO) await carregarRascunhos();
+    await carregarRet(); // 15.4
+    if (DEMO) E.clinica = (await import('./demo.js')).CLINICA_DEMO; // 15.6: só na demonstração
   } catch (err) {
     tela.innerHTML = `<main class="wrap"><div class="banner banner-ruim">Este navegador não deixou guardar dados no celular. Abra no Chrome (Android) ou Safari (iPhone), fora da aba anônima.</div></main>`;
     console.error(err);
     return;
   }
   aoMudar(() => desenhar(false));
+  // 15.1: venda confirmada no CTN → notificação do APK (se houver ponte) + aviso na tela; o cartão fica em Meu dia
+  quandoConfirmar((novas) => {
+    for (const c of novas) notificar({ titulo: 'Venda confirmada no CTN', texto: c.nome || '', id: `conf-${c.lead_id}` });
+    toast(novas.length === 1 ? `Venda confirmada no CTN: ${novas[0].nome}` : `${novas.length} vendas confirmadas no CTN`, 'trophy');
+  });
   desenhar(true);
-  if (DEMO) abrirDemo();
+  if (DEMO) { abrirDemo(); checarRegiao(); }
 
   if (!DEMO) {
     pedirArmazenamentoPersistente().then(() => { if (rota.nome === 'eu') desenhar(); });
@@ -1424,6 +1554,8 @@ async function comecar() {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar('voltou'); checarLembretes(); } });
     setInterval(checarLembretes, 30000);
     checarLembretes();
+    setInterval(() => { if (document.visibilityState === 'visible') checarRegiao(); }, 5 * 60000); // 15.4
+    checarRegiao();
     ligarRotaSeVendedor();
     setInterval(() => { if (document.visibilityState === 'visible' && document.getElementById('cartao-rota')) atualizarRota(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarRota(); });
@@ -1445,6 +1577,7 @@ function abrirDemo() {
   if (abrir === 'mais') folhaMais();
   if (abrir === 'indicacao') { const l = lead(q.get('lead') || '') || ativos()[0]; if (l) folhaIndicacao(l); }
   if (abrir === 'porta-fora') folhaPortaFora();
+  if (abrir === 'cliente') abrirTelaCliente(); // 15.6
   if (abrir === 'visita') {
     const l = lead(q.get('lead') || '') || ativos()[0];
     if (!l) return;
@@ -1465,6 +1598,18 @@ function abrirDemoPortas() {
   demoPortasAberta = true;
   const q = new URLSearchParams(location.search);
   if (q.get('abrir') === 'bater') { const p = portaPorMatricula(q.get('m') || ''); if (p) folhaBater({ p }); }
+  // 15.2a: ?abrir=relacionamento[&m=<matrícula>]&passo=1|2|3|4[&pergunta=0..2][&precisa=1]
+  if (q.get('abrir') === 'relacionamento') {
+    const p = portaPorMatricula(q.get('m') || '') || memoriaPortas().portas.find((x) => x.st === 'filiado' && x.atraso);
+    if (p) {
+      const passo = Number(q.get('passo') || 1); const k = Number(q.get('pergunta') || 0);
+      const ini = { passo, pergunta: k, ouviu: [] };
+      const nec = { necessidade_tipo: 'exame', necessidade: 'Exame de sangue para o filho' };
+      if (passo >= 3) Object.assign(ini, { ouviu: ['bem', 'precisa', 'bem'] }, nec);
+      else if (passo === 2) { for (let i = 0; i < k; i++) ini.ouviu[i] = 'bem'; if (q.get('precisa') === '1') { ini.ouviu[k] = 'precisa'; Object.assign(ini, nec); } }
+      folhaRelacionamento(p, ini);
+    }
+  }
   const r = q.get('rua');
   if (r != null && ruaDaMemoria(r)) { UIP.abertas.clear(); UIP.abertas.add(Number(r)); atualizarListaPortas(); }
 }
