@@ -9,7 +9,11 @@ import {
   pedirArmazenamentoPersistente, definirPlataforma, quandoMudarRota, idFinal,
   linkCadastro, montarIndicacao, RELACOES, normTipoVenda, online, ruasDoDia, guardarRuasDoDia,
   quandoConfirmar, dispensarConfirmacoes, RESULTADOS_REG, retornoCompleto, consultasAtivas, consultasDoVendedor, atualizarConsultas, regularizacaoAtiva,
+  minhasVendas, marcarDocs,
 } from './estado.js';
+import { htmlMinhasVendas, mesDe } from './vendas.js';
+import { ligarTeclado } from './teclado.js';
+import { ligarElastico } from './elastico.js';
 import { novaConsulta, dadosPaciente, htmlFolhaConsulta, montarPedidoConsulta, clinicasDe, idadeDe, htmlListaConsultas, htmlAproveitarVisita } from './consultas.js';
 import { mensagemErro } from './api.js';
 import {
@@ -27,7 +31,7 @@ import { ordemDeVisita, pontosDaRua } from './ordem.js';
 import { ruaDoItem, posicaoCasa, carregarRuas } from './ruas.js';
 import {
   telaEntrar, telaDia, telaAnotar, telaCarteira, telaLead, telaEu, blocoQuando, proximosDias,
-  telaVendaEscolha, telaVenda, listaVendaCarteira, cartaoRota,
+  telaVendaEscolha, telaVenda, listaVendaCarteira, cartaoRota, tabbar,
 } from './telas.js';
 import {
   rotaDisponivel, iniciarRota, pararRota, estadoRota, pedirPermissoes, pedirIgnorarBateria, abrirConfigApp, enviarRotaAgora,
@@ -42,6 +46,9 @@ import {
 } from './util.js';
 
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
+// 18.3: elástico no fim da rolagem dentro do APK (no emulador o WebView não mostrou o efeito do sistema); no Chrome do
+// celular vale o efeito do próprio sistema. ?elastico=1 liga e ?elastico=0 desliga (teste).
+const ELASTICO_Q = new URLSearchParams(location.search).get('elastico');
 const tela = document.getElementById('tela');
 const folhas = document.getElementById('folhas');
 
@@ -54,6 +61,7 @@ let vendaOrigem = '';   // de onde a pessoa veio (o X do Registrar venda volta p
 let rotaEstado = null;  // estado do serviço de rota (só dentro do APK)
 let gpsForm = null;     // posição pega em segundo plano para o lead novo
 let erroEntrar = '';
+let vendasUI = { mes: '', voltar: '#dia' }; // 18.2: mês escolhido e de onde veio (Meu dia ou Eu)
 
 // ---------- rotas ----------
 function lerRota() {
@@ -75,7 +83,9 @@ function irPara(hash) {
 }
 
 function desenhar(trocouTela = false) {
+  const antes = rota.nome;
   rota = lerRota();
+  if (rota.nome === 'vendas' && antes !== 'vendas') { vendasUI.voltar = antes === 'eu' ? '#eu' : '#dia'; vendasUI.mes = mesDe(); }
   // Sistema do líder: outra sessão, outra casca (lider.js). Mudanças do vendedor não redesenham o líder.
   document.body.classList.toggle('modo-lider', rota.nome === 'lider');
   if (rota.nome === 'lider') { if (trocouTela) desenharLider(tela, rota.id, true); return; }
@@ -113,6 +123,13 @@ function desenhar(trocouTela = false) {
     }
     case 'lead': tela.innerHTML = telaLead(lead(rota.id)); break;
     case 'eu': tela.innerHTML = telaEu(permissaoLembrete()); break;
+    case 'vendas': // 18.2: Minhas vendas
+      tela.innerHTML = htmlMinhasVendas({
+        lista: minhasVendas(), mes: vendasUI.mes || mesDe(), voltar: vendasUI.voltar,
+        servidorSemDocs: !E.demo && E.vendasServidor === null && E.fila.some((ev) => ev.tipo === 'venda_docs'),
+        rodape: E.demo ? '<div class="sub" style="text-align:center;margin-top:18px">Demonstração · dados fictícios</div>' : '', tabbar: tabbar('vendas'),
+      });
+      break;
     case 'venda': {
       // #venda = escolha (cliente novo ou da carteira); #venda/nova = cliente novo; #venda/<lead_id> = da carteira
       if (rota.id) {
@@ -1434,6 +1451,13 @@ const acoes = {
     b.lastElementChild.outerHTML = ic(form.opcionaisAbertos ? 'chevron-up' : 'chevron-down');
   },
   filtro(b) { carteiraUI.filtro = b.dataset.filtro; desenhar(); },
+  'vendas-mes'(b) { vendasUI.mes = b.dataset.v; desenhar(); }, // 18.2
+  async 'venda-doc'(b) { // 18.2: marca/desmarca 1 dos 4 itens; o evento leva o estado completo
+    const v = minhasVendas().find((x) => x.lead_id === b.dataset.id);
+    if (!v || v.situacao === 'recusada') return;
+    const docs = { ...v.docs, [b.dataset.doc]: !v.docs[b.dataset.doc] };
+    await marcarDocs(v.lead_id, docs);
+  },
   'tipo-venda'(b) { if (!vendaForm) return; vendaForm.tipoVenda = normTipoVenda(b.dataset.v); marcar(b.parentElement, b); },
   async cadastrar() {
     const u = linkCadastro();
@@ -1667,6 +1691,8 @@ async function comecar() {
   // 15.8: comprovantes da regularização saem sozinhos depois do evento aceito; aviso quando sai inteiro
   quandoComprovanteEnviado(() => { toast('Comprovante enviado', 'circle-check'); desenhar(false); });
   ligarComprovantes();
+  ligarTeclado(); // 18.1: campo focado sobe acima do teclado; abas e botões fixos não cobrem o campo
+  ligarElastico({ ativo: ELASTICO_Q === '1' || (ELASTICO_Q !== '0' && rotaDisponivel()) }); // 18.3
   desenhar(true);
   if (DEMO) { abrirDemo(); checarRegiao(); }
 

@@ -4,7 +4,8 @@
 import { ic } from './icones.js';
 import { chamar, codigoErro, mensagemErro } from './api.js';
 import { cepBonito } from './ruas.js';
-import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, telefoneBonito, soDigitos } from './util.js';
+import { esc, iniciais, data, mesmoDia, hora, diaLongo, diaCurto, telefoneBonito, soDigitos, uuid, isoLocal } from './util.js';
+import { DOCS, docsDoServidor, docPendente, htmlMarcadores } from './vendas.js';
 import { E as EV, usarSessaoLider, sair as sairCarteira, ehLider, RESULTADOS_REG, CANAIS_REG } from './estado.js';
 import {
   configurarMapa, htmlMapa, montarMapa, pararMapa, atualizarMapa, carregar as carregarMapa, selecionarMapa, trocarDataMapa,
@@ -262,12 +263,13 @@ function telaEquipe() {
 <td>${fmt(lancadas(v))}</td><td>${fmt(v.carteira_ativa)}/${fmt(v.teto || 30)}</td>
 <td>${num(v.vence_em_3_dias) && !tot ? `<span class="tag t-m">${fmt(v.vence_em_3_dias)}</span>` : fmt(v.vence_em_3_dias)}</td>
 <td>${num(v.sem_contato_5_dias) >= 5 && !tot ? `<span class="tag t-q">${fmt(v.sem_contato_5_dias)}</span>` : fmt(v.sem_contato_5_dias)}</td>
-<td>${fmt(v.conflitos)}</td><td>${fmt(v.retornos_atrasados)}</td><td>${tot ? '' : esc(quandoL(v.ultimo_sync_em))}</td>`;
+<td>${fmt(v.conflitos)}</td><td>${fmt(v.retornos_atrasados)}</td>
+<td>${v.vendas_doc_pendente == null ? '—' : num(v.vendas_doc_pendente) && !tot ? `<span class="tag t-m">${fmt(v.vendas_doc_pendente)}</span>` : fmt(v.vendas_doc_pendente)}</td><td>${tot ? '' : esc(quandoL(v.ultimo_sync_em))}</td>`;
   };
-  const tabela = `<div class="card"><div class="rola"><table><thead><tr><th>Vendedor</th><th>Vendas × meta</th><th>Faltam</th><th>Vendas lançadas (aguardam CTN)</th><th>Carteira</th><th>Vence em 3 dias</th><th>Sem contato 5 dias</th><th>Conflitos</th><th>Retornos atrasados</th><th>Último envio</th></tr></thead><tbody>
+  const tabela = `<div class="card"><div class="rola"><table><thead><tr><th>Vendedor</th><th>Vendas × meta</th><th>Faltam</th><th>Vendas lançadas (aguardam CTN)</th><th>Carteira</th><th>Vence em 3 dias</th><th>Sem contato 5 dias</th><th>Conflitos</th><th>Retornos atrasados</th><th title="Vendas do mês com comprovante, documento, KYC ou formulário pendente">Doc. pendente</th><th>Último envio</th></tr></thead><tbody>
 ${vs.map((v) => `<tr><td>${avVend(v.chave, v.nome)}<b>${esc(v.nome)}</b></td>${linha(v)}</tr>`).join('')}
 <tr class="total"><td style="padding-left:12px">Equipe</td>${linha(e, true)}</tr></tbody></table></div>
-<div class="note">Carteira, vence em 3 dias, sem contato, conflitos e retornos atrasados: retrato de agora${st.data !== hojeTxt() ? ', não da semana escolhida' : ''}.</div><div class="note" style="margin-top:4px">${esc(soma(vs, 'vendas_semana', e.vendas_semana))} vendas de ${esc(soma(vs, 'meta_semana', e.meta_semana))} de meta · faltam ${esc(soma(vs, 'faltam_semana', e.faltam_semana))} · carteira ${esc(soma(vs, 'carteira_ativa', e.carteira_ativa))} · vencem em 3 dias ${esc(soma(vs, 'vence_em_3_dias', e.vence_em_3_dias))} · sem contato 5 dias ${esc(soma(vs, 'sem_contato_5_dias', e.sem_contato_5_dias))}</div></div>`;
+<div class="note">Carteira, vence em 3 dias, sem contato, conflitos e retornos atrasados: retrato de agora${st.data !== hojeTxt() ? ', não da semana escolhida' : ''}.</div><div class="note" style="margin-top:4px">${esc(soma(vs, 'vendas_semana', e.vendas_semana))} vendas de ${esc(soma(vs, 'meta_semana', e.meta_semana))} de meta · faltam ${esc(soma(vs, 'faltam_semana', e.faltam_semana))} · carteira ${esc(soma(vs, 'carteira_ativa', e.carteira_ativa))} · vencem em 3 dias ${esc(soma(vs, 'vence_em_3_dias', e.vence_em_3_dias))} · sem contato 5 dias ${esc(soma(vs, 'sem_contato_5_dias', e.sem_contato_5_dias))}${e.vendas_doc_pendente != null ? ` · vendas do mês com documentação pendente ${esc(soma(vs, 'vendas_doc_pendente', e.vendas_doc_pendente))}` : ''}</div></div>`;
   const cards = `<div class="grid g3" style="margin-top:14px">${vs.map((v) => {
     const alerta = num(v.retornos_atrasados) || num(v.sem_contato_5_dias) >= 5 || !mesmoDia(data(v.ultimo_sync_em) || new Date(0), new Date());
     const pontos = [];
@@ -335,9 +337,24 @@ ${caixa('Dependentes', esc(l.dependentes === '' || l.dependentes == null ? '—'
 ${l.email ? caixa('E-mail', esc(l.email)) : ''}${l.observacao ? caixa('Observação', esc(l.observacao)) : ''}
 </div>
 ${caixa('Desfecho', esc(desf)).replace('class="caixa"', 'class="caixa" style="margin-top:8px"')}
+${blocoDocs(l, st)}
 ${botoes.length ? `<div class="row" style="flex-wrap:wrap;margin-top:14px">${botoes.join('')}</div>` : ''}
 <div class="lbl" style="margin-top:16px">Linha do tempo</div>
 <div class="tl-l">${(l.historico || []).map((h) => `<div><b>${esc(quandoL(h.em))}</b> · ${esc(h.texto)}</div>`).join('') || '<div class="sub">Sem histórico.</div>'}</div></div>`;
+}
+
+/**
+ * 18.2: documentação da venda na ficha (lead com venda lançada ou confirmada): os 4 marcadores, que o líder pode marcar
+ * (lider_venda_docs). Servidor sem os campos doc_* (0.8.2): marcadores pendentes e travados até a atualização.
+ */
+function blocoDocs(l, st) {
+  if (!(l.tem_venda || st === 'venda' || st === 'venda_confirmada')) return '';
+  const temCampos = l.doc_em !== undefined;
+  const v = { lead_id: l.lead_id, nome: l.nome, situacao: st === 'venda_confirmada' ? 'confirmada' : 'aguardando_ctn', docs: docsDoServidor(l) };
+  const pend = docPendente(v.docs);
+  return `<div class="lbl" style="margin-top:14px">Documentação da venda</div>
+${htmlMarcadores(v, { atributo: 'data-l', acao: 'venda-doc', travado: !temCampos || L.docsSalvando === l.lead_id })}
+<div class="note" style="margin-top:6px">${!temCampos ? 'Marcação disponível depois da atualização do servidor (0.8.3).' : L.docsSalvando === l.lead_id ? 'Salvando…' : pend ? `${DOCS.filter(([k]) => !v.docs[k]).map(([, t]) => t).join(', ')}: pendente` : 'Documentação completa'}</div>`;
 }
 
 // ---------- Atenção ----------
@@ -603,6 +620,7 @@ ${det('Dias trabalhados', v.dias_trabalhados == null ? '—' : fmt(v.dias_trabal
 ${det('Faltas no mês', fmt(v.faltas))}
 ${det('Migrações (incluídas nas vendas)', fmt(v.migracoes))}
 ${det('Vendas lançadas aguardando confirmação no CTN', fmt(v.lancadas_aguardando_ctn))}
+${v.vendas_doc_pendente != null ? det('Vendas com documentação pendente', fmt(v.vendas_doc_pendente)) : ''}
 ${det('Indicações', v.indicacoes == null ? '—' : `${fmt(v.indicacoes)}${v.vendas_de_indicacao != null ? ` · ${pl(v.vendas_de_indicacao, 'convertida em venda', 'convertidas em venda')}` : ''}`)}
 ${v.consultas_pedidas != null ? det('Consultas pedidas', `${fmt(v.consultas_pedidas)}${v.consultas_marcadas != null ? ` · ${pl(v.consultas_marcadas, 'marcada', 'marcadas')}` : ''}`) : ''}
 </dl>
@@ -757,7 +775,9 @@ ${medidorHero(e)}
   const reg = temReg ? miniK('t-azul', 'heart-handshake', 'Regularizações registradas', fmt(regT),
     `${pl(regNa, 'na hora', 'na hora')} + ${fmt(Math.max(0, regT - regNa))} com outro resultado = ${fmt(regT)} · não somadas às vendas`) : '';
   const regNovo = cartaoRegularizacoes(e, vs, st.regs);
-  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${ind}${consP}${consM}${lanc}${med}${fal}${regNovo ? '' : reg}</div></div>`;
+  // 18.2: vendas do mês (lançadas ou confirmadas) com algum dos 4 itens da documentação pendente
+  const docP = e.vendas_doc_pendente != null ? miniK('t-areia', 'file-certificate', 'Doc. pendente', fmt(e.vendas_doc_pendente), 'Vendas do mês com comprovante, documento, KYC ou formulário pendente') : '';
+  const outros = `<div class="card mes-ind"><div class="lbl">Outros indicadores do mês</div><div class="mini-g">${ind}${consP}${consM}${lanc}${docP}${med}${fal}${regNovo ? '' : reg}</div></div>`;
   const ru = r.ruas;
   const ruas = ru ? `<div class="card mes-ruas"><div class="lbl">Ruas e visitas</div>${ru.indisponivel ? '<div class="sub">Dados das ruas indisponíveis no momento.</div>' : `${parRuas(ru)}${parVisitas(ru)}`}</div>` : '';
   // "As partes somam o total" (Igor 09/12): a conta inteira, recolhida
@@ -775,6 +795,7 @@ ${conta('Projeção', `média por dia trabalhado × dias úteis do mês, menos f
 ${conta('Média por dia trabalhado', `${fmt(e.vendas_mes)} ÷ ${fmt(e.dias_trabalhados)} = ${dec(e.media_dia)}`)}
 ${conta('Vendas lançadas aguardando confirmação no CTN', `${esc(soma(vs, 'lancadas_aguardando_ctn', e.lancadas_aguardando_ctn))} (separadas: nunca somadas às vendas)`)}
 ${conta('Faltas', esc(soma(vs, 'faltas', e.faltas)))}
+${e.vendas_doc_pendente != null ? conta('Doc. pendente', `${esc(soma(vs, 'vendas_doc_pendente', e.vendas_doc_pendente))} (vendas lançadas ou confirmadas do mês com algum dos 4 itens pendente; não muda a contagem de vendas)`) : ''}
 ${temCons ? conta('Consultas', `pedidas: ${esc(soma(vs, 'consultas_pedidas', e.consultas_pedidas))}; marcadas: ${esc(soma(vs, 'consultas_marcadas', e.consultas_marcadas))} (as marcadas fazem parte das pedidas; nenhuma conta como venda)`) : ''}
 ${regNovo ? conta('Regularizações', `${esc(contaPorResultado(e))} · por vendedor: ${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; pagamentos confirmados no BI e chamadas confirmadas na ZTALK ficam separados e nunca são somados às vendas`) : ''}
 ${temReg && !regNovo ? conta('Regularizações registradas', `${esc(soma(vs, 'regularizacoes', e.regularizacoes))}; na hora: ${esc(soma(vs, 'regularizacoes_na_hora', e.regularizacoes_na_hora))} (visitas de relacionamento a filiados em atraso; não contam como venda)`) : ''}
@@ -1041,6 +1062,19 @@ const ACOES = {
   periodo(b) { L.hoje.periodo = b.dataset.v; CARGAS.hoje(); },
   'alertas-status'(b) { L.atencao.status = b.dataset.v; L.atencao.sel = null; CARGAS.atencao(); },
   'abrir-lead'(b) { L.leads.sel = b.dataset.id; redesenhar(); },
+  async 'venda-doc'(b) { // 18.2: o líder marca a documentação na ficha (estado completo dos 4)
+    const l = leadSel(b.dataset.id); if (!l || L.docsSalvando) return;
+    const antes = docsDoServidor(l);
+    const novo = { ...antes, [b.dataset.doc]: !antes[b.dataset.doc] };
+    const pintar = (d) => { for (const [k] of DOCS) l[`doc_${k}`] = d[k]; };
+    pintar(novo); L.docsSalvando = l.lead_id; redesenhar();
+    const r = await api('lider_venda_docs', { lead_id: l.lead_id, ...novo, em: isoLocal(), evento_id: uuid() });
+    L.docsSalvando = null;
+    if (!r.ok) { pintar(antes); redesenhar(); toast(textoErro(r)); return; }
+    if (r.lead && typeof r.lead === 'object') Object.assign(l, r.lead);
+    redesenhar(); toast('Documentação atualizada');
+    CARGAS.leads(FRESCO);
+  },
   'fechar-ficha'() { L.leads.sel = null; redesenhar(); },
   'ver-alerta'(b, e) {
     L.atencao.sel = b.dataset.id;

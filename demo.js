@@ -52,6 +52,57 @@ export function consultasDemo() {
   ];
 }
 
+/**
+ * v0.8.3 (18.2): lista `vendas` FICTÍCIA como o sync manda. Fecha com o resumo da demonstração: no mês, 11 confirmadas
+ * (4 nesta semana, uma delas a Jussara P., confirmada hoje) + 2 aguardando o CTN (Edna K. e Wagner B., da carteira)
+ * = 13 vendas registradas; 1 recusada pelo líder à parte. Mês anterior: 4 confirmadas + 1 recusada.
+ */
+function vendasDemo(carteira) {
+  const hoje = new Date();
+  const p2 = (x) => String(x).padStart(2, '0');
+  const txt = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  // dia útil `k` dias para trás, sem sair do mês atual (no começo do mês, vários caem no dia 1º útil)
+  const noMes = (k) => {
+    const d = new Date(hoje); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - k);
+    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+    if (d.getMonth() !== hoje.getMonth() || d.getFullYear() !== hoje.getFullYear()) {
+      d.setTime(new Date(hoje.getFullYear(), hoje.getMonth(), 1, 12).getTime());
+      while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+      if (d > hoje) d.setTime(hoje.getTime());
+    }
+    return d;
+  };
+  const mesAnt = (dia) => new Date(hoje.getFullYear(), hoje.getMonth() - 1, dia, 12);
+  const seg = (hoje.getDay() + 6) % 7; // dias desde a segunda
+  const docs = (c, d, k, f) => ({ doc_comprovante: c, doc_documento: d, doc_kyc: k, doc_formulario: f, doc_em: c || d || k || f ? em(0, 9, 5) : '', tem_venda: true, doc_pendente: !(c && d && k && f) });
+  const tudo = docs(true, true, true, true);
+  const conf = (id, nome, mat, dia, dd) => ({ lead_id: id, nome, tipo_venda: 'nova', origem: 'rua', situacao: 'confirmada', data_venda: txt(dia), venda_em: isoLocal(new Date(dia.getTime() - 86400000)), data_ctn: txt(dia), matricula: mat, ...dd });
+  const deCart = (nome) => carteira.find((l) => l.nome === nome) || {};
+  const edna = deCart('Edna K.'); const wagner = deCart('Wagner B.');
+  const lista = [
+    conf('demo-jussara', 'Jussara P.', '900311', noMes(0), docs(true, true, false, false)),
+    conf('demo-v2', 'Cláudio M.', '900302', noMes(Math.min(1, seg)), tudo),
+    conf('demo-v3', 'Fernanda S.', '900298', noMes(Math.min(2, seg)), tudo),
+    conf('demo-v4', 'Rogério A.', '900287', noMes(Math.min(3, seg)), docs(true, false, true, true)),
+    conf('demo-v5', 'Patrícia L.', '900270', noMes(seg + 3), tudo),
+    conf('demo-v6', 'Otávio R.', '900266', noMes(seg + 4), tudo),
+    { ...conf('demo-v7', 'Simone C.', '900251', noMes(seg + 6), tudo), tipo_venda: 'migracao' },
+    conf('demo-v8', 'Gustavo T.', '900240', noMes(seg + 8), tudo),
+    conf('demo-v9', 'Bianca F.', '900233', noMes(seg + 10), tudo),
+    conf('demo-v10', 'Mauro V.', '900219', noMes(seg + 12), tudo),
+    conf('demo-v11', 'Heloísa N.', '900205', noMes(seg + 14), tudo),
+    { lead_id: edna.lead_id, nome: 'Edna K.', tipo_venda: 'nova', origem: 'rua', situacao: 'aguardando_ctn', data_venda: String(edna.venda_em).slice(0, 10), venda_em: edna.venda_em, data_ctn: '', matricula: '', ...docs(false, false, false, false) },
+    { lead_id: wagner.lead_id, nome: 'Wagner B.', tipo_venda: 'nova', origem: 'rua', situacao: 'aguardando_ctn', data_venda: String(wagner.venda_em).slice(0, 10), venda_em: wagner.venda_em, data_ctn: '', matricula: '900456', ...docs(true, true, false, false) },
+    { lead_id: 'demo-v14', nome: 'Renan D.', tipo_venda: 'nova', origem: 'rua', situacao: 'recusada', data_venda: txt(noMes(seg + 5)), venda_em: '', data_ctn: '', matricula: '900259', recusada_em: isoLocal(noMes(seg + 4)), motivo_recusa: 'CPF não encontrado no CTN', ...docs(false, false, false, false), doc_pendente: false },
+    conf('demo-v15', 'Lourdes P.', '900190', mesAnt(26), tudo),
+    conf('demo-v16', 'Antônio G.', '900184', mesAnt(20), tudo),
+    conf('demo-v17', 'Viviane B.', '900171', mesAnt(13), docs(true, true, true, false)),
+    conf('demo-v18', 'Edson K.', '900162', mesAnt(6), tudo),
+    { lead_id: 'demo-v19', nome: 'Tiago S.', tipo_venda: 'nova', origem: 'rua', situacao: 'recusada', data_venda: txt(mesAnt(10)), venda_em: '', data_ctn: '', matricula: '', recusada_em: isoLocal(mesAnt(11)), motivo_recusa: 'Cliente desistiu na hora do cadastro', ...docs(false, false, false, false), doc_pendente: false },
+  ];
+  return lista.sort((a, b) => (a.data_venda === b.data_venda ? String(b.venda_em).localeCompare(String(a.venda_em)) : a.data_venda < b.data_venda ? 1 : -1));
+}
+
 let n = 0;
 function L(nome, bairro, temperatura, diasParaVencer, extra = {}) {
   n++;
@@ -124,6 +175,7 @@ export function dadosDemo() {
     L('Edna K.', 'Jardim Ângela', 'quente', 10, { status: 'venda', cpf_mascarado: '•••.•••.•••-00', venda_em: em(0, 11, 40), dias_aguardando_ctn: 0 }),
     L('Wagner B.', 'Capão Redondo', 'morno', 10, { status: 'venda', matricula: '900456', venda_em: em(3, 16, 20), dias_aguardando_ctn: 3 }), // v0.7: há 3 dias sem confirmação
   ];
+  const vendas = vendasDemo(carteira);
   const fila = [{
     evento_id: 'demo-evento-1', tipo: 'lead_novo', em: em(0, 9, 12), lead_id: 'demo-novo',
     telefone: '11900000099', nome: 'Bruno A.', bairro: 'Jardim Ângela', temperatura: 'quente',
@@ -152,6 +204,7 @@ export function dadosDemo() {
         retorno: { lembrete_min: 60, raio_km: 2 },
       } }) }).filter(([k, v]) => JSON.stringify(CFG_PADRAO[k]) !== JSON.stringify(v))),
       consultas: consultasDemo(), // v0.8 (16.3)
+      vendas, // v0.8.3 (18.2): lista "Minhas vendas" como o sync do servidor 0.8.3 manda
       // 15.7: retornos_hoje do sync (os retornos de visita de hoje da carteira, sem confirmação)
       retornos_hoje: carteira.filter((l) => l.voltar_tipo === 'visita' && l.voltar_em && l.voltar_em.slice(0, 10) === em(0, 0).slice(0, 10))
         .map((l) => ({ lead_id: l.lead_id, nome: l.nome, voltar_em: l.voltar_em, voltar_tipo: l.voltar_tipo, endereco: l.endereco, lat: l.lat, lng: l.lng, confirmado_em: '' })),

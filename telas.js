@@ -3,7 +3,8 @@
 import { ic } from './icones.js';
 import { htmlEndereco } from './endereco.js';
 import { cepBonito } from './ruas.js';
-import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, vendasAguardando, ehLider, linkCadastro, MEIOS, TEMPS, TIPOS_VENDA, ruasDoDia, confirmacoesParaMostrar, diasAguardandoCtn, retornoDoServidor, retornoCompleto } from './estado.js';
+import { E, carteira, ativos, teto, metaSemana, pendentes, recusados, textoRecusa, vendasAguardando, ehLider, linkCadastro, MEIOS, TEMPS, TIPOS_VENDA, ruasDoDia, confirmacoesParaMostrar, diasAguardandoCtn, retornoDoServidor, retornoCompleto, minhasVendas } from './estado.js';
+import { doMes, contar, mesDe } from './vendas.js';
 import { retornosVisitaHoje, proximoRetornoVisita, situacaoRetorno, chaveRetorno, horaH, RET } from './retorno.js';
 import { cartaoRuasPerto } from './portas-tela.js';
 import { VERSAO, VIDA_UTIL_DIAS, AVISO_VENDEDOR_DIA } from './config.js';
@@ -57,13 +58,16 @@ function cardVendas({ comFaltam = true } = {}) {
   const faltam = Math.max(0, meta - sem);
   const pct = Math.min(100, Math.round((sem / meta) * 100));
   const aguard = vendasAguardando();
-  return `<div class="card" style="background:#0F3D2E;color:#fff;margin-top:14px;padding:16px 18px">
+  // 18.2: o cartão abre "Minhas vendas"; mostra quantas vendas do mês estão com documentação pendente
+  const pend = contar(doMes(minhasVendas(), mesDe())).pendentes;
+  return `<a href="#vendas" class="card card-vendas" style="display:block;background:#0F3D2E;color:#fff;margin-top:14px;padding:16px 18px" aria-label="Abrir minhas vendas">
 <div class="row entre" style="align-items:flex-end"><div><div style="font-size:12.5px;color:#B9D3C4">Vendas no mês</div><div style="font-size:40px;font-weight:700;line-height:1.05">${mes}</div></div>
 <div style="text-align:right"><div style="font-size:12.5px;color:#B9D3C4">Esta semana</div><div style="font-size:22px;font-weight:700">${sem}${semMeta ? '' : ` <span style="font-size:14px;font-weight:500;color:#B9D3C4">de ${meta}</span>`}</div></div></div>
 ${semMeta ? '' : `<div class="bar" style="background:rgba(255,255,255,.18);margin-top:12px" role="progressbar" aria-label="Vendas da semana" aria-valuenow="${sem}" aria-valuemax="${meta}"><i style="width:${pct}%;background:#C8F04D"></i></div>`}
 ${comFaltam && !semMeta ? `<div style="font-size:13px;color:#DDEBE2;margin-top:8px">${faltam ? `Faltam <b style="color:#C8F04D">${plural(faltam, 'venda', 'vendas')}</b> na semana` : '<b style="color:#C8F04D">Meta da semana atingida</b>'}</div>` : ''}
 ${aguard ? `<div style="font-size:12.5px;color:#B9D3C4;margin-top:4px">${plural(aguard, 'venda lançada aguarda', 'vendas lançadas aguardam')} o CTN · só contam depois</div>` : ''}
-</div>`;
+<div class="cv-ver"><span class="flex1">${pend ? `<b style="color:#C8F04D">${plural(pend, 'venda', 'vendas')}</b> com documentação pendente` : 'Minhas vendas e documentação'}</span>${ic('chevron-right')}</div>
+</a>`;
 }
 
 function corVence(dias) {
@@ -493,6 +497,8 @@ export function telaEu(permissaoLembrete) {
 ${cardVendas({ comFaltam: true })}
 <div class="card" style="margin-top:10px;padding:13px 16px"><div class="row entre"><b style="font-size:14px">Carteira ativa</b><span style="font-size:13px;color:#5E6F65">${atv} de ${t}</span></div><div class="bar" style="margin-top:8px"><i style="width:${Math.min(100, Math.round((atv / t) * 100))}%;${atv > t ? 'background:#E5533D' : ''}"></i></div></div>
 
+<div class="card lista-conta" style="margin-top:10px"><a href="#vendas" data-eu="vendas">${ic('trophy')}<span class="flex1" style="font-weight:600">Vendas</span><span class="val">${esc(resumoVendasEu())}</span>${ic('chevron-right')}</a></div>
+
 <div class="lbl">Envio para o sistema</div>
 <div class="card lista-conta">
 <div>${ic(navigator.onLine ? 'wifi' : 'wifi-off')}<span class="flex1" style="font-weight:600">Situação</span><span class="val">${esc(situacao)}</span></div>
@@ -520,6 +526,13 @@ ${rodapeDemo()}
 </main>${tabbar('eu')}`;
 }
 
+/** 18.2: linha Vendas da tela Eu: quantas vendas do mês estão com documentação pendente. */
+function resumoVendasEu() {
+  const c = contar(doMes(minhasVendas(), mesDe()));
+  // sem número de vendas aqui: o cartão acima já mostra as confirmadas (lançadas não se somam a elas)
+  return c.pendentes ? `${c.pendentes} com documentação pendente` : 'documentação em dia';
+}
+
 function rotuloEvento(ev) {
   const l = carteira().find((x) => x.lead_id === ev.lead_id);
   const nome = l ? l.nome : (ev.nome || 'lead');
@@ -528,5 +541,6 @@ function rotuloEvento(ev) {
   if (ev.tipo === 'rua_concluida' || ev.tipo === 'rua_reaberta') return t;
   if (ev.tipo === 'regularizacao') return `Regularização de mensalidade · ${ev.matricula || ''}`; // 15.2 (v0.7.1)
   if (ev.tipo === 'consulta_pedido') return `Pedido de consulta · ${ev.paciente_nome || ''}`; // 16.2 (v0.8)
+  if (ev.tipo === 'venda_docs') return `Documentação da venda · ${nome}`; // 18.2 (v0.8.3)
   return `${t} · ${nome}`;
 }

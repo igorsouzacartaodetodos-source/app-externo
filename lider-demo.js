@@ -51,6 +51,9 @@ const FIXOS = [
   { carteira_ativa: 4, vence_em_3_dias: 0, sem_contato_5_dias: 0, conflitos: 0, retornos_hoje: 1, retornos_atrasados: 0, vendas_semana: 1, min_sync: 40, meta: 0 },
 ];
 const VENDAS_MES = [19, 15, 11, 2];
+// 18.2: vendas do mês com documentação pendente (por vendedor; equipe = soma)
+const DOC_PENDENTE_MES = [3, 1, 2, 0];
+const DOC_K = ['comprovante', 'documento', 'kyc', 'formulario'];
 // 14.7: das vendas confirmadas do mês, quantas são migração (já estão dentro de VENDAS_MES); 14.6: indicações.
 const MIGRACOES_MES = [2, 1, 1, 0];
 const INDICACOES_MES = [4, 2, 1, 0];
@@ -148,6 +151,12 @@ function criar() {
         { em: diasAtras(12 - (i % 6), 9, 30), tipo: 'lead_novo', texto: 'Lead registrado na visita' },
       ],
     };
+    // 18.2: documentação da venda (4 marcadores); Joana com 2 de 4, Diego com nada, Edna completa
+    const docs = { 6: [true, true, false, false], 9: [false, false, false, false], 10: [true, true, true, true] }[i] || [false, false, false, false];
+    DOC_K.forEach((k, j) => { l[`doc_${k}`] = docs[j]; });
+    l.doc_em = docs.some(Boolean) ? diasAtras(0, 9, 15) : '';
+    l.tem_venda = st === 'venda' || st === 'venda_confirmada';
+    l.doc_pendente = l.tem_venda && docs.some((x) => !x);
     if (i === 9) l.tipo_venda = 'migracao';
     if (i === 6) l.origem = 'porta';
     if (st === 'conflito') l.historico.unshift({ em: diasAtras(1, 11, 5), tipo: 'conflito', texto: 'Mesmo telefone registrado por Tânia (TG82)' });
@@ -233,6 +242,7 @@ function painel(periodo = 'dia', data) {
     });
     o.fechou_declarado = o.vendas_lancadas; // nome antigo, mesmo número
     o.meta_mes = v.meta_mes; o.link_cadastro = v.link_cadastro;
+    o.vendas_doc_pendente = DOC_PENDENTE_MES[i]; // 18.2: pelo mês da data, em qualquer período
     return o;
   });
   const m6 = periodo === 'mes' ? camposMes(vendedores, data) : null;
@@ -246,6 +256,7 @@ function painel(periodo = 'dia', data) {
   equipe.vendas_mes = VENDAS_MES.reduce((a, b) => a + b, 0);
   equipe.projecao_mes = mes.dias_uteis_passados ? Math.round((equipe.vendas_mes / mes.dias_uteis_passados) * mes.dias_uteis) : null;
   equipe.meta_mes = VEND.reduce((s, v) => s + num0(v.meta_mes), 0); // 14.7: soma das metas mensais
+  equipe.vendas_doc_pendente = vendedores.reduce((s, v) => s + num0(v.vendas_doc_pendente), 0); // 18.2
   if (m6) {
     for (const c of ['vendas_mes', 'faltam', 'dias_trabalhados', 'faltas', 'projecao', 'lancadas_aguardando_ctn', 'migracoes', 'indicacoes', 'vendas_de_indicacao', 'regularizacoes', 'regularizacoes_na_hora', 'pagamentos_confirmados', 'ztalk_confirmados', 'consultas_pedidas', 'consultas_marcadas']) equipe[c] = vendedores.reduce((s, v) => s + num0(v[c]), 0);
     equipe.regularizacoes_por_resultado = {};
@@ -317,6 +328,17 @@ export async function responderDemo(acao, d = {}) {
       else { Object.assign(lead, { status: 'ativo', vendedor: d.fica_com, dias_para_vencer: 10 }); lead.historico.unshift({ em: isoLocal(), tipo: 'conflito', texto: `Conflito resolvido: fica com ${d.fica_com}` }); }
       estado.alertas.filter((a) => a.lead_id === lead.lead_id && a.status === 'aberto').forEach((a) => Object.assign(a, { status: 'resolvido', resolvido_em: isoLocal(), resolvido_por: 'L90' }));
       return { ok: true };
+    case 'lider_venda_docs': { // 18.2
+      if (!lead) return erro('lead_nao_existe', 'Lead não encontrado.');
+      if (!['venda', 'venda_confirmada'].includes(lead.status)) return erro('sem_venda', 'Este cliente não tem venda lançada.');
+      if (DOC_K.some((k) => typeof d[k] !== 'boolean')) return erro('dados_invalidos', 'Informe os 4 itens da documentação.');
+      DOC_K.forEach((k) => { lead[`doc_${k}`] = d[k]; });
+      lead.doc_em = d.em || isoLocal(); lead.doc_pendente = DOC_K.some((k) => !d[k]);
+      lead.historico.unshift({ em: lead.doc_em, tipo: 'venda_docs', texto: `Documentação da venda: ${DOC_K.filter((k) => d[k]).length} de 4 (líder)` });
+      const out = { lead_id: lead.lead_id, doc_em: lead.doc_em, tem_venda: true, doc_pendente: lead.doc_pendente };
+      DOC_K.forEach((k) => { out[`doc_${k}`] = lead[`doc_${k}`]; });
+      return { ok: true, resultado: { evento_id: d.evento_id, status: 'aceito', lead_id: lead.lead_id }, lead: out };
+    }
     case 'lider_recusar_venda':
       if (!lead) return erro('lead_nao_existe', 'Lead não encontrado.');
       if (lead.status === 'venda_confirmada') return erro('status_invalido', 'Venda já confirmada no CTN não pode ser recusada.');

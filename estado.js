@@ -7,6 +7,7 @@ import { chamar as chamarRede, codigoErro, mensagemErro } from './api.js';
 import { criarBancoIDB, criarBancoMemoria } from './db.js';
 import { LOTE_MAX, TETO_ATIVOS, VIDA_UTIL_DIAS, META_SEMANA_PADRAO } from './config.js';
 import { uuid, isoLocal, somarDiasUteis, quandoCurto, cpfMascarado, normalizarTelefone, telefoneValido } from './util.js';
+import { montarVendas, DOCS, docsFeitos } from './vendas.js';
 
 export const E = {
   db: null,
@@ -36,6 +37,7 @@ export const E = {
   consultas: [],         // v0.8 (16.4): pedidos de consulta do vendedor (sem CPF completo: cpf_m)
   confVistasAte: '',     // v0.7 (15.1): maior confirmada_em já mostrado (vai no sync como confirmacoes_vistas_ate)
   cfg: {},               // v0.7: configuração do app vinda do servidor (regularização, retorno). Ver configDaResposta.
+  vendasServidor: null,  // v0.8.3 (18.2): lista `vendas` do sync ("Minhas vendas"); null = servidor sem a lista (0.8.2)
   chamar: null,          // só nos testes: troca a chamada de rede
 };
 
@@ -138,6 +140,7 @@ export async function iniciar({ demo = false, dadosDemo = null, db = null, chama
   E.retornosHoje = (await E.db.get('retornos_hoje')) || [];
   E.consultas = (await E.db.get('consultas')) || [];
   E.consultasDesde = (await E.db.get('consultas_desde')) || '';
+  { const v = await E.db.get('vendas'); E.vendasServidor = Array.isArray(v) ? v : null; } // 18.2
   E.cfg = { ...CFG_PADRAO, ...((await E.db.get('config_app')) || {}) };
   E.fila = await E.db.filaTodos();
   mudou();
@@ -371,6 +374,7 @@ export function textoEvento(ev) {
     case 'rua_reaberta': return 'Rua reaberta';
     case 'regularizacao': return `Regularização registrada · ${TEXTO_REG[ev.resultado] || ev.resultado}`;
     case 'consulta_pedido': return 'Pedido de consulta enviado';
+    case 'venda_docs': return `Documentação da venda: ${docsFeitos(ev)} de ${DOCS.length}`; // 18.2
     case 'desfecho':
       if (ev.desfecho === 'fechou' || ev.desfecho === 'venda') return 'Venda lançada · aguardando CTN';
       if (ev.desfecho === 'perdido') return `Perdido · ${ev.motivo_perda === MOTIVO_OUTRO ? ev.motivo_texto : ev.motivo_perda}`;
@@ -416,6 +420,10 @@ function aplicar(l, ev) {
       if (ev.desfecho === 'fechou' || ev.desfecho === 'venda') l.status = 'venda';
       else if (ev.desfecho === 'perdido') l.status = ev.motivo_perda === 'Já tem o cadastro' ? 'encerrado' : 'perdido';
       else l.status = 'encerrado';
+      break;
+    case 'venda_docs': // 18.2: o estado completo dos 4 marcadores
+      for (const [k] of DOCS) l[`doc_${k}`] = ev[k] === true;
+      l.doc_em = ev.em;
       break;
     case 'editar': {
       const c = { ...(ev.campos || {}) };
@@ -484,14 +492,14 @@ function chaveRegistro(tipo, campos) {
   const c = { ...campos }; delete c.em;
   return `${tipo}|${JSON.stringify(c)}`;
 }
-export async function registrar(tipo, campos, { gps = null } = {}) {
+export async function registrar(tipo, campos, { gps = null, travaDupla = true } = {}) {
   const chave = chaveRegistro(tipo, campos);
   const agora = Date.now();
   for (const [k, v] of recentes) if (agora - v.t > JANELA_DUPLO_MS) recentes.delete(k);
-  const repetido = recentes.get(chave);
+  const repetido = travaDupla ? recentes.get(chave) : null;
   if (repetido) return repetido.ev;
   const ev = { evento_id: uuid(), tipo, em: isoLocal(), ...campos };
-  recentes.set(chave, { t: agora, ev });
+  if (travaDupla) recentes.set(chave, { t: agora, ev });
   if (gps) ev.gps = gps;
   await E.db.filaAdd(ev);
   await recarregarFila();
@@ -666,7 +674,7 @@ export async function sair() {
   // I13: o Sair apaga também a sessão de líder guardada neste aparelho (líder que entrou para ajudar e esqueceu).
   await E.db.limparConta(['aparelho_id', 'ultima_chave']);
   recentes.clear();
-  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {}, ruasDoDia: null, confirmacoes: [], confVistasAte: '', retornosHoje: [], consultas: [], consultasDesde: '', cfg: { ...CFG_PADRAO } });
+  Object.assign(E, { sessao: null, carteiraServidor: [], resumo: {}, avisos: [], avisosLocais: [], fila: [], ultimoSync: null, ultimoErro: '', precisaSenha: false, bairros: [], subs: [], trocas: {}, ruasDoDia: null, confirmacoes: [], confVistasAte: '', retornosHoje: [], consultas: [], consultasDesde: '', vendasServidor: null, cfg: { ...CFG_PADRAO } });
   try { window.dispatchEvent(new CustomEvent('cdt-sair')); } catch (_) { /* sem janela (teste) */ }
   mudou();
   return true;
@@ -762,6 +770,7 @@ export async function sincronizar(origem = '') {
       await guardarConfig(configDaResposta(resp));
       if (Array.isArray(resp.confirmacoes_novas)) await receberConfirmacoes(resp.confirmacoes_novas);
       if (Array.isArray(resp.retornos_hoje)) { E.retornosHoje = resp.retornos_hoje; await E.db.set('retornos_hoje', resp.retornos_hoje); }
+      if (Array.isArray(resp.vendas)) { E.vendasServidor = resp.vendas; await E.db.set('vendas', resp.vendas); } // 18.2
       if (Array.isArray(resp.consultas)) { await receberConsultas(resp.consultas, { tudo: !pedido.consultas_desde }); await marcarConsultasDesde(resp.servidor_em); } // 16.6: sem marca = a lista inteira
       const lk = linkDaResposta(resp);
       if (lk !== undefined && E.sessao && lk !== (E.sessao.link_cadastro || '')) { E.sessao.link_cadastro = lk; await E.db.set('sessao', E.sessao); }
@@ -815,6 +824,9 @@ async function aplicarResultados(lote, resultados) {
       // I2: mesclado ou duplicado (resposta perdida e reenvio) devolvem o lead_id final: os próximos eventos vão para ele.
       if ((ev.tipo === 'lead_novo' || ev.tipo === 'venda') && r.lead_id && r.lead_id !== ev.lead_id) trocaLead.set(ev.lead_id, r.lead_id);
       if (ev.cpf) locais = avisoCpf(locais, r.lead_id || ev.lead_id, String(r.motivo || ''));
+    } else if (r.status === 'recusado' && ev.tipo === 'venda_docs' && r.motivo === 'tipo_desconhecido') {
+      // 18.2: servidor ainda sem o venda_docs (0.8.2): o marcador fica guardado na fila e vai de novo depois
+      continue;
     } else if (r.status === 'recusado') {
       progresso = true;
       await E.db.filaPut({ ...ev, _status: 'recusado', _motivo: r.motivo || 'recusado', _mensagem: r.mensagem || '' });
@@ -840,4 +852,19 @@ async function aplicarResultados(lote, resultados) {
     await recarregarFila();
   }
   return progresso;
+}
+
+// ---------- v0.8.3 (18.2): Minhas vendas ----------
+/** Vendas do vendedor (lista do servidor + o que ainda está na fila), da mais nova para a mais antiga. */
+export function minhasVendas() {
+  return montarVendas({ vendasServidor: E.vendasServidor, carteira: carteira(), fila: E.fila, trocas: E.trocas });
+}
+/**
+ * Marca/desmarca a documentação de uma venda: evento `venda_docs` com o estado completo dos 4 (vale o mais recente
+ * por `em`). Sem a trava de toque duplo: ligar, desligar e ligar de novo em 5 s são 3 estados diferentes.
+ */
+export async function marcarDocs(leadId, docs) {
+  const campos = { lead_id: leadId };
+  for (const [k] of DOCS) campos[k] = docs[k] === true;
+  return registrar('venda_docs', campos, { travaDupla: false });
 }

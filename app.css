@@ -5,7 +5,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--verde:#0F3D2E;--limao:#C8F04D;--fundo:#F4F6F1;--texto:#14231B;--cinza:#5E6F65;--q:#E5533D;--m:#F2A93B;--f:#4A90C8;--ok:#2E8B57}
 html{-webkit-text-size-adjust:100%;background:var(--fundo)}
-body{font-family:-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;background:var(--fundo);color:var(--texto);-webkit-font-smoothing:antialiased;min-height:100vh;min-height:100dvh;overscroll-behavior-y:contain}
+body{font-family:-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;background:var(--fundo);color:var(--texto);-webkit-font-smoothing:antialiased;min-height:100vh;min-height:100dvh}
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 a{color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}
@@ -388,3 +388,33 @@ details.rel-nec>:not(summary){margin-left:12px;margin-right:12px}
 .cs-ops{margin:8px 0 0 18px;font-size:13.5px;color:#2F5573}
 .cs-quando{font-size:12px;color:var(--cinza);margin-top:8px;display:flex;gap:5px;align-items:center}
 .av-reg{display:flex;margin:10px auto 0;background:none!important;color:var(--cinza)!important;font-weight:600!important;text-decoration:underline;text-underline-offset:3px}
+
+/* ---------- v0.8.3 (contrato 18) ---------- */
+/* 18.3 fim da rolagem: a página rola com o efeito do sistema (esticar/brilho); só os painéis que rolam por dentro
+   seguram a rolagem, para não arrastar a página junto */
+.folha,.tela-cliente,.lid .ficha,.lid-modal .caixa-modal,.mp .mp-rola,.mp .dd-lista,.lid .mp-vends{overscroll-behavior:contain}
+/* 18.1 teclado aberto: a barra de abas some e os botões fixos do rodapé voltam para o fim da página */
+body.teclado .tab:not(.acoes){display:none}
+body.teclado .tab.acoes,body.teclado .fixo-baixo{position:static;transform:none;left:auto;bottom:auto;width:auto;max-width:444px;margin:0 auto calc(18px + env(safe-area-inset-bottom));padding-left:18px;padding-right:18px;box-shadow:none}
+body.teclado .wrap{padding-bottom:28px}
+body.teclado .wrap.sem-tab{padding-bottom:16px}
+body.teclado .toast{bottom:calc(16px + env(safe-area-inset-bottom))}
+/* 18.2 cartão de vendas que abre Minhas vendas */
+a.card-vendas{text-decoration:none;-webkit-tap-highlight-color:transparent}
+a.card-vendas:active{transform:scale(.99)}
+.cv-ver{display:flex;align-items:center;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.14);font-size:13px;color:#DDEBE2;font-weight:600}
+.cv-ver .ic{font-size:18px;color:#C8F04D}
+/* 18.2 Minhas vendas */
+.mv-topo{background:#0F3D2E;color:#fff;padding:14px 16px;margin-top:4px}
+.mv-n{font-size:17px;font-weight:700;line-height:1.3}
+.mv-p{font-size:12.5px;color:#B9D3C4;margin-top:4px}
+.venda-l{padding:12px 14px;margin-bottom:10px}
+.venda-l .nome{font-weight:700;font-size:15.5px}
+.venda-l.recusada{opacity:.85}
+.vl-rec{display:flex;align-items:center;gap:6px;margin-top:8px;color:#A8301F;font-size:13px}
+.docs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.doc{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;padding:6px 2px;border-radius:14px;background:#FFF0D2;color:#8A5A00;font-size:11.5px;font-weight:700;line-height:1.1;text-align:center;border:1.5px dashed #F2C77A}
+.doc .ic{font-size:20px}
+.doc.feito{background:#E4F3E8;color:#1D6B3C;border:1.5px solid #9CC9AE}
+.doc:disabled{opacity:.55;cursor:default}
+.doc:active:not(:disabled){transform:scale(.96)}

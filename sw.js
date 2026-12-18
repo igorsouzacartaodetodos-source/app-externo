@@ -2,7 +2,7 @@
 // - Guarda o app no aparelho (cache com a versão no nome; ao trocar a versão, apaga os caches antigos).
 // - Chamadas à API (POST /api ou o Apps Script) vão SEMPRE pela rede: nunca entram no cache.
 // - Ao mudar qualquer arquivo do app, mudar CACHE aqui e VERSAO no config.js.
-const CACHE = 'cdt-externo-v0.8.1';
+const CACHE = 'cdt-externo-v0.8.3';
 const ARQUIVOS = [
   './', 'index.html', 'app.css', 'app.js', 'estado.js', 'telas.js', 'api.js', 'db.js', 'util.js', 'icones.js',
   'config.js', 'demo.js', 'lider.js', 'lider-demo.js', 'lider.css', 'ruas.js', 'endereco.js', 'ruas.json', 'manifest.webmanifest', 'icone.svg', 'icone-192.png', 'icone-512.png',
@@ -12,6 +12,8 @@ const ARQUIVOS = [
   'mapeamento.js', 'mapeamento-demo.js', 'mapeamento.css', 'xlsx.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png', 'vendor/leaflet/images/marker-icon.png',
   'vendor/leaflet/images/marker-icon-2x.png', 'vendor/leaflet/images/marker-shadow.png',
+  // v0.8.3 (18): Minhas vendas, teclado e fim da rolagem
+  'vendas.js', 'teclado.js', 'elastico.js',
 ];
 
 self.addEventListener('install', (e) => {
