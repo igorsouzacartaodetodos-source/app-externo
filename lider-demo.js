@@ -311,6 +311,7 @@ export async function responderDemo(acao, d = {}) {
       return { ok: true };
     }
     case 'lider_mapa': return mapaDemo(d.data);
+    case 'gestao_config_parada': return configParadaDemo(d);
     case 'lider_confirmar_venda':
       if (!lead) return erro('lead_nao_existe', 'Lead não encontrado.');
       if (!['venda', 'ativo'].includes(lead.status)) return erro('status_invalido', 'Só é possível confirmar lead ativo ou com venda lançada.');
@@ -391,8 +392,10 @@ export async function responderDemo(acao, d = {}) {
 const unidadeDemoLider = () => (typeof location !== 'undefined' && new URLSearchParams(location.search).get('gestao') === '1' ? 'TODAS' : "M'Boi Mirim");
 export const sessaoLiderDemo = () => ({ token: 'demo', expira_em: null, lider: { chave: 'L90', nome: 'Líder Demonstração', unidade: unidadeDemoLider(), vende: true } });
 
-// ---------- Mapa (lider_mapa, contrato 12.6) ----------
-// Rotas FICTÍCIAS andando em quarteirões (passo de 2 min), com a "hora da demonstração" fixa às 15:40 do dia escolhido.
+// ---------- Mapa (lider_mapa, contrato 12.6 e 19) ----------
+// Rotas FICTÍCIAS de dia inteiro, parecidas com a simulação aprovada (19): 1 ponto por minuto como o APK manda,
+// a pé de esquina em esquina, paradas com e sem registro (com o "tremor" do GPS), ônibus pela avenida, bicicleta e
+// celular sem sinal. "Hora da demonstração" fixa às 15:40 do dia escolhido.
 // As contas fecham: rota ativa + sem sinal = expediente decorrido (08:00 → 15:40 = 460 min); motivos somam o sem sinal;
 // equipe = soma dos vendedores.
 function aleatorio(semente) { let x = semente; return () => { x = (x * 16807) % 2147483647; return (x - 1) / 2147483646; }; }
@@ -402,60 +405,104 @@ function distM(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+// passos: ['a', min, kmh] anda · ['p', min, registro?, jitter?] parado · ['o', min, kmh] reto pela avenida (ônibus)
+// · ['s', min, motivo] sem sinal (continua andando, o celular não manda ponto). registro = [tipo, nome, extra?]
 const ROTAS = [
-  // chave, centro, início (min do dia), último ponto, buracos [ini, fim, motivo], semente, visitas, leads anotados
-  { chave: 'TG81', centro: [-23.7085, -46.7712], ini: 8 * 60 + 4, fim: 15 * 60 + 38, buracos: [[10 * 60 + 12, 11 * 60 + 40, 'gps_desligado']], semente: 11,
-    visitas: [[9 * 60 + 30, 'Maria L.', 'conferida'], [14 * 60 + 50, 'Ana R.', 'conferida']], leads: [[8 * 60 + 52, 'Paulo N.', 0], [13 * 60 + 15, 'Cida V.', 0]] },
-  { chave: 'TG82', centro: [-23.6585, -46.7445], ini: 8 * 60 + 20, fim: 15 * 60 + 22, buracos: [[13 * 60 + 5, 13 * 60 + 35, 'economia_bateria']], semente: 29,
-    visitas: [[11 * 60 + 10, 'Carlos P.', 'sem_passar']], leads: [[10 * 60 + 5, 'Vera N.', 0]] },
-  { chave: 'TG83', centro: [-23.6805, -46.7560], ini: 8 * 60 + 10, fim: 13 * 60 + 20, buracos: [], semente: 47, parou: 'servico_parado',
-    visitas: [[12 * 60, 'Rita S.', 'conferida']], leads: [[9 * 60 + 40, 'Gil R.', 0], [11 * 60 + 25, 'Neusa P.', 620]] },
+  { chave: 'TG81', centro: [-23.7085, -46.7712], ini: 8 * 60 + 10, semente: 11, passos: [
+    ['a', 35, 4], ['p', 18, ['visita', 'Maria L.']], ['a', 25, 3.6], ['p', 6], ['a', 22, 4], ['p', 16, ['lead_novo', 'Paulo N.']], ['a', 12, 4],
+    ['o', 6, 22], ['s', 21, 'gps_desligado'], ['a', 30, 4], ['p', 25], ['a', 40, 3.8], ['p', 17, ['venda', 'Gustavo S.']], ['a', 20, 4],
+    ['a', 16, 13], ['a', 35, 3.6], ['p', 40, ['porta', '215', 'Atendimento realizado'], 26], ['a', 20, 4], ['p', 15, ['lead_novo', 'Cida V.']], ['a', 12, 4]] },
+  { chave: 'TG82', centro: [-23.6585, -46.7445], ini: 8 * 60 + 20, semente: 29, passos: [
+    ['a', 40, 4], ['p', 20, ['lead_novo', 'Vera N.']], ['a', 30, 3.8], ['p', 16, ['visita', 'Carlos P.']], ['a', 45, 4], ['p', 30],
+    ['a', 25, 4], ['s', 30, 'economia_bateria'], ['a', 35, 3.8], ['o', 9, 25], ['a', 30, 4], ['p', 18, ['checkin', 'Rita M.']], ['a', 34, 4]] },
+  { chave: 'TG83', centro: [-23.6805, -46.7560], ini: 8 * 60 + 10, semente: 47, parou: 'servico_parado', passos: [
+    ['a', 30, 4], ['p', 15, ['lead_novo', 'Gil R.']], ['a', 50, 3.8], ['p', 20], ['a', 40, 4], ['p', 25, ['visita', 'Rita S.']], ['a', 40, 4], ['a', 20, 12], ['a', 30, 4]] },
 ];
 const EXP_INI = 8 * 60; const EXP_FIM = 18 * 60 + 30; const AGORA_DEMO = 15 * 60 + 40; const BURACO_MIN = 5;
+const QUADRA = 110; // m
+const TEXTO_REG = { lead_novo: (n) => `Lead cadastrado: ${n}`, visita: (n) => `Visita: ${n}`, checkin: (n) => `Check-in na visita: ${n}`, venda: (n) => `Venda lançada: ${n}`, porta: (n, r) => `Porta nº ${n}: ${r}` };
+
+/** Gera a rota de um vendedor: pontos {min, lat, lng}, registros, buracos do meio e o fim. */
+function rotaDemo(cfg) {
+  const rnd = aleatorio(cfg.semente);
+  const k = Math.cos(cfg.centro[0] * Math.PI / 180);
+  const ll = (x, y) => ({ lat: +(cfg.centro[0] + y / 110540).toFixed(6), lng: +(cfg.centro[1] + x / (111320 * k)).toFixed(6) });
+  let x = 0; let y = 0; let dir = { x: 1, y: 0 }; let alvo = { x: QUADRA, y: 0 }; let t = cfg.ini;
+  const LIM = 1300;
+  const pts = []; const regs = []; const buracos = [];
+  const esquina = () => {
+    x = Math.round(x / QUADRA) * QUADRA; y = Math.round(y / QUADRA) * QUADRA;
+    const todas = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+    const dentro = (d) => Math.abs(x + d.x * QUADRA) <= LIM && Math.abs(y + d.y * QUADRA) <= LIM;
+    let op = todas.filter((d) => !(d.x === -dir.x && d.y === -dir.y)).filter(dentro);
+    if (!op.length) op = todas.filter(dentro);
+    dir = rnd() < 0.55 && op.some((o) => o.x === dir.x && o.y === dir.y) ? dir : op[Math.floor(rnd() * op.length)];
+    alvo = { x: x + dir.x * QUADRA, y: y + dir.y * QUADRA };
+  };
+  const ponto = (jit = 4) => pts.push({ min: t, ...ll(x + (rnd() - 0.5) * jit * 2, y + (rnd() - 0.5) * jit * 2) });
+  const andar = (min, kmh, mandar = true) => {
+    for (let n = 0; n < min; n++) {
+      let falta = kmh * 1000 / 60;
+      while (falta > 0) {
+        const d = Math.hypot(alvo.x - x, alvo.y - y);
+        if (d <= falta) { falta -= d; x = alvo.x; y = alvo.y; esquina(); } else { x += (alvo.x - x) / d * falta; y += (alvo.y - y) / d * falta; falta = 0; }
+      }
+      t += 1; if (mandar) ponto();
+    }
+  };
+  for (const [tipo, min, a, b] of cfg.passos) {
+    if (tipo === 'a') andar(min, a);
+    else if (tipo === 'o') { // ônibus: reto, sem virar, para o lado com mais espaço
+      dir = Math.abs(x) > Math.abs(y) ? { x: -Math.sign(x) || 1, y: 0 } : { x: 0, y: -Math.sign(y) || 1 };
+      for (let n = 0; n < min; n++) { x += dir.x * a * 1000 / 60; y += dir.y * a * 1000 / 60; x = Math.max(-LIM, Math.min(LIM, x)); y = Math.max(-LIM, Math.min(LIM, y)); t += 1; ponto(6); }
+      esquina();
+    } else if (tipo === 's') { const de = t; andar(min, 4, false); buracos.push({ ini: de, fim: t, motivo: a }); }
+    else if (tipo === 'p') {
+      const reg = a; const jit = b || 0;
+      if (reg) regs.push({ min: t + 5, tipo: reg[0], nome: reg[1], texto: TEXTO_REG[reg[0]](reg[1], reg[2]), ...ll(x, y) });
+      for (let n = 0; n < min; n++) {
+        t += 1;
+        // o GPS treme 4–20 m; com jitter, no meio da parada um salto de ~jitter m (parte a parada em duas: o app junta)
+        const salto = jit && n >= Math.floor(min / 2) && n < Math.floor(min / 2) + 2 ? jit : 0;
+        const ang = rnd() * 6.28; const r = 4 + rnd() * 6;
+        // rota simplificada do servidor: parado, sobra só 1 ponto a cada 2 min
+        if (n % 2 === 0 || salto || n === min - 1) pts.push({ min: t, ...ll(x + Math.cos(ang) * r + salto, y + Math.sin(ang) * r) });
+      }
+    }
+  }
+  return { pts, regs, buracos, fim: t };
+}
 
 function mapaDemo(dataStr) {
   const dia = dataStr || dataTxt(new Date());
   const [a, m, d] = dia.split('-').map(Number);
-  const quando = (min) => isoLocal(new Date(a, m - 1, d, Math.floor(min / 60), min % 60, 0));
+  const quando = (min) => isoLocal(new Date(a, m - 1, d, Math.floor(min / 60), Math.round(min % 60), 0));
   const ehHoje = dia === dataTxt(new Date());
   const agora = ehHoje ? AGORA_DEMO : EXP_FIM;
+  const gestao = unidadeDemoLider() === 'TODAS';
   const vendedores = ROTAS.map((cfg) => {
     const v = VEND.find((x) => x.chave === cfg.chave);
-    const rnd = aleatorio(cfg.semente);
-    // caminhada em quarteirões: anda ~70–110 m a cada 2 min, vira nas esquinas, às vezes para numa casa
-    const pts = []; let lat = cfg.centro[0]; let lng = cfg.centro[1]; let dir = Math.floor(rnd() * 4); let quadra = 0;
-    for (let t = cfg.ini; t <= cfg.fim; t += 2) {
-      // no buraco o vendedor continua andando, só o celular não manda ponto (o tracejado liga as duas pontas)
-      const semSinal = cfg.buracos.some(([i, f]) => t > i && t < f);
-      if (!semSinal) pts.push({ min: t, lat: +lat.toFixed(6), lng: +lng.toFixed(6) });
-      if (!semSinal && rnd() < 0.25) continue; // parado conversando
-      const passo = (70 + rnd() * 40) / 111320;
-      quadra += passo;
-      if (quadra > 0.0022 + rnd() * 0.0015) { quadra = 0; dir = (dir + (rnd() < 0.5 ? 1 : 3)) % 4; }
-      // não se afasta mais de ~1,3 km do centro
-      if (Math.abs(lat - cfg.centro[0]) > 0.011) dir = lat > cfg.centro[0] ? 2 : 0;
-      if (Math.abs(lng - cfg.centro[1]) > 0.011) dir = lng > cfg.centro[1] ? 3 : 1;
-      if (dir === 0) lat += passo; else if (dir === 2) lat -= passo; else if (dir === 1) lng += passo / Math.cos(lat * Math.PI / 180); else lng -= passo / Math.cos(lat * Math.PI / 180);
-    }
+    const g = rotaDemo(cfg);
+    const pts = g.pts.filter((p) => p.min <= agora);
     let km = 0;
     for (let i = 1; i < pts.length; i++) { const dm = distM(pts[i - 1], pts[i]); if (dm >= 20) km += dm; }
     km = Math.round(km / 10) / 100;
-    // buracos: começo do expediente sem ponto, os do meio e o final em aberto (> 15 min sem ponto)
+    const ult = pts[pts.length - 1];
     const buracos = [];
     if (cfg.ini - EXP_INI > BURACO_MIN) buracos.push({ ini: EXP_INI, fim: cfg.ini, motivo: '', aberto: false });
-    cfg.buracos.forEach(([i, f, mot]) => buracos.push({ ini: i, fim: f, motivo: mot, aberto: false }));
-    if (agora - cfg.fim > 15) buracos.push({ ini: cfg.fim, fim: agora, motivo: cfg.parou || '', aberto: ehHoje });
+    g.buracos.filter((b) => b.fim <= agora).forEach((b) => buracos.push({ ...b, aberto: false }));
+    if (agora - ult.min > 15) buracos.push({ ini: ult.min, fim: agora, motivo: cfg.parou || '', aberto: ehHoje });
     const porMotivo = {};
     buracos.forEach((b) => { const k = b.motivo || 'sem_motivo'; porMotivo[k] = (porMotivo[k] || 0) + (b.fim - b.ini); });
     const semSinal = buracos.reduce((s, b) => s + (b.fim - b.ini), 0);
     const decorrido = agora - EXP_INI;
     const ponto = (p) => (p ? { em: quando(p.min), lat: p.lat, lng: p.lng, precisao_m: 12 } : null);
-    const ult = pts[pts.length - 1];
-    const perto = (min) => pts.reduce((best, p) => (Math.abs(p.min - min) < Math.abs(best.min - min) ? p : best), pts[0]);
-    const leads = cfg.leads.map(([min, nome, longe], k) => {
-      const p = perto(min); const off = longe ? longe / 111320 : 0.00012;
-      return { lead_id: `demo-mapa-${cfg.chave}-${k}`, nome, em: quando(min), lat: +(p.lat + off).toFixed(6), lng: +(p.lng + 0.0001).toFixed(6), precisao_m: 10, distancia_rota_m: longe || 14, longe_da_rota: !!longe };
-    });
+    const regs = g.regs.filter((r) => r.min <= agora);
+    const leads = regs.filter((r) => r.tipo === 'lead_novo').map((r, k) => ({ lead_id: `demo-mapa-${cfg.chave}-${k}`, nome: r.nome, em: quando(r.min), lat: r.lat, lng: r.lng, precisao_m: 10, distancia_rota_m: 14, longe_da_rota: false }));
+    const registros = regs.map((r) => ({ em: quando(r.min), tipo: r.tipo, texto: r.texto }));
+    // 19.2: só a gestão recebe o 2º aparelho, com aparelho_ordem 2 (o app não usa para pintar a rota principal)
+    if (gestao && cfg.chave === 'TG81') registros.push({ em: quando(11 * 60), tipo: 'lead_novo', texto: 'Lead cadastrado: Teste da gestão', aparelho_ordem: 2 });
+    registros.sort((p, q) => p.em.localeCompare(q.em));
     const estados = buracos.filter((b) => b.motivo).map((b) => ({ em: quando(b.ini + 1), tipo: b.motivo, detalhe: '' }));
     return {
       chave: v.chave, nome: v.nome, ativo: true, unidade: "M'Boi Mirim",
@@ -467,19 +514,33 @@ function mapaDemo(dataStr) {
       sem_sinal_por_motivo: porMotivo,
       buracos: buracos.map((b) => ({ inicio: quando(b.ini), fim: quando(b.fim), minutos: b.fim - b.ini, aberto: b.aberto, motivo: b.motivo, detalhe: '', motivo_em: b.motivo ? quando(b.ini + 1) : '' })),
       estados, hora_mexida: 0, hora_mexida_detalhe: [],
-      leads_anotados: leads, leads_longe_da_rota: leads.filter((l) => l.longe_da_rota).length, checkins: [],
-      visitas: cfg.visitas.map(([min, nome, conf], k) => ({ lead_id: `demo-visita-${cfg.chave}-${k}`, nome, em: quando(min), conferencia: conf })),
+      leads_anotados: leads, leads_longe_da_rota: 0,
+      checkins: regs.filter((r) => r.tipo === 'checkin').map((r, k) => ({ lead_id: `demo-check-${cfg.chave}-${k}`, nome: r.nome, em: quando(r.min), lat: r.lat, lng: r.lng, precisao_m: 10, motivo: '', validado: true })),
+      visitas: regs.filter((r) => r.tipo === 'visita').map((r, k) => ({ lead_id: `demo-visita-${cfg.chave}-${k}`, nome: r.nome, em: quando(r.min), conferencia: 'conferida' })),
+      registros,
     };
   });
   const soma = (c) => vendedores.reduce((s, v) => s + Number(v[c] || 0), 0);
   const equipe = {
     vendedores: vendedores.length, km: Math.round(soma('km') * 100) / 100, minutos_expediente_decorrido: soma('minutos_expediente_decorrido'),
     minutos_rota_ativa: soma('minutos_rota_ativa'), minutos_sem_sinal: soma('minutos_sem_sinal'),
-    leads_anotados: vendedores.reduce((s, v) => s + v.leads_anotados.length, 0), leads_longe_da_rota: soma('leads_longe_da_rota'), checkins: 0,
+    leads_anotados: vendedores.reduce((s, v) => s + v.leads_anotados.length, 0), leads_longe_da_rota: soma('leads_longe_da_rota'), checkins: soma('checkins') || vendedores.reduce((s, v) => s + v.checkins.length, 0),
   };
   return {
-    ok: true, data: dia, unidade: "M'Boi Mirim",
+    ok: true, data: dia, unidade: gestao ? 'TODAS' : "M'Boi Mirim",
+    parada: { raio_m: PARADA_DEMO.raio_m, min: PARADA_DEMO.min, pode_editar: gestao }, // 19.1
     expediente: { dia_util: util(new Date(a, m - 1, d)), inicio: quando(EXP_INI), fim: quando(EXP_FIM), buraco_min: BURACO_MIN },
     vendedores, equipe, servidor_em: ehHoje ? quando(AGORA_DEMO) : isoLocal(),
   };
+}
+// 19.1/19.2: regra da parada da demonstração (a gestão muda pela ação gestao_config_parada)
+const PARADA_DEMO = { raio_m: 20, min: 15 };
+function configParadaDemo(d) {
+  if (unidadeDemoLider() !== 'TODAS') return erro('sem_permissao', 'Só a gestão altera a regra da parada.');
+  const inteiro = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isInteger(Number(v));
+  if (!inteiro(d.raio_m) || !inteiro(d.min) || Number(d.raio_m) < 10 || Number(d.raio_m) > 150 || Number(d.min) < 5 || Number(d.min) > 60) {
+    return erro('dados_invalidos', 'Raio de 10 a 150 m e tempo de 5 a 60 min, em números inteiros.');
+  }
+  PARADA_DEMO.raio_m = Number(d.raio_m); PARADA_DEMO.min = Number(d.min);
+  return { ok: true, versao: '0.8.4', parada: { ...PARADA_DEMO }, servidor_em: isoLocal() };
 }
