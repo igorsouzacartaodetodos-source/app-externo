@@ -13,6 +13,7 @@ import { gerarXlsx, baixarArquivo } from './xlsx.js';
 import { RESULTADOS_PORTA } from './portas.js';
 import { VERSAO } from './config.js';
 import { horaDoDado, htmlSelo } from './guardado.js';
+import { desenharRegiao, limitesDaRegiao } from './regiao.js';
 
 // ---------- cores das telas aprovadas (14.11 item 1) ----------
 const VERDE = '#2E8B57'; const EX = '#E8743B'; const OURO = '#E3A512'; const CINZA = '#A3AFA8'; const ESCURO = '#0F3D2E'; const LIMAO = '#C8F04D';
@@ -42,7 +43,7 @@ export function configurarMapeamento(ctx) { CTX = { ...CTX, ...ctx }; }
 // ---------- estado da tela (memória da sessão do líder) ----------
 const FILTROS_VAZIOS = () => ({ motivo: '', des: '', des_de: '', des_ate: '', meses: '', dep: '', pag: '', sit: '' });
 const MP = {
-  unidade: '', filtro: 'todos', calor: true, circulos: true, atraso: false, comNomes: false,
+  unidade: '', filtro: 'todos', calor: true, circulos: true, atraso: false, comNomes: false, regiao: true,
   modo: 'cidade', bairro: null, r: null, m: null, listaDe: null,
   busca: '', sug: null, sugAberta: false, sugPedido: 0,
   filtros: FILTROS_VAZIOS(), filtrosAbertos: false, ordem: 'numero', listaAberta: true, listaQ: '', listaBairro: '', listaLimite: 40,
@@ -72,7 +73,9 @@ const nomeUnidade = () => {
   return ((CTX.sessao() || {}).lider || {}).unidade || 'sua unidade';
 };
 const chaveU = () => (ehGestao() ? MP.unidade || 'TODAS' : 'propria');
-const comUnidade = (dados) => (ehGestao() && MP.unidade ? { ...dados, unidade: MP.unidade } : dados);
+// 0.8.7 (22): o servidor conhece a unidade pelo nome; com a sigla ('MB', 'PA') ele devolvia zero bairros e a tela não saía de "Abrindo o mapa…"
+const comUnidade = (dados) => (ehGestao() && MP.unidade ? { ...dados, unidade: nomeUnidade() } : dados);
+const unidadeDaRegiao = () => (ehGestao() && !MP.unidade ? 'TODAS' : nomeUnidade());
 const valorF = (x, f = MP.filtro) => (f === 'ex' ? num(x.ex) : f === 'filiado' ? num(x.filiados) : f === 'alvo' ? num(x.alvos) : num(x.filiados) + num(x.ex));
 const corF = (f = MP.filtro) => (f === 'filiado' ? VERDE : f === 'alvo' ? OURO : EX);
 const dataCurta = (v) => { const d = data(v); return d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}` : ''; };
@@ -172,8 +175,9 @@ function seloMp() {
 function guardarRuas(itens) { for (const x of itens || []) MP.ruasR.set(`${chaveU()}|${x.r}`, x); }
 const ruaR = (r) => MP.ruasR.get(`${chaveU()}|${r}`) || null;
 async function carregarRuasBbox(bbox, chave = 'ruas') {
+  const k = chaveU();
   const r = await pedir('lider_portas_resumo', { nivel: 'rua', bbox }, chave);
-  if (r) guardarRuas(r.itens);
+  if (r && k === chaveU()) guardarRuas(r.itens); // trocou a unidade no meio: a resposta é da unidade anterior
   return r;
 }
 async function carregarLista(ld) {
@@ -349,7 +353,7 @@ export function htmlMapeamento() {
 }
 function htmlCamadas() {
   const cidade = nivelLadder() === 'Cidade';
-  return `${cidade ? `<button type="button" data-mp="calor" aria-pressed="${MP.calor}" class="${MP.calor ? 'on' : ''}">Calor</button><button type="button" data-mp="circulos" aria-pressed="${MP.circulos}" class="${MP.circulos ? 'on' : ''}">Círculos</button>` : ''}<button type="button" data-mp="atraso" aria-pressed="${MP.atraso}" class="${MP.atraso ? 'on' : ''}"><i class="dot" style="background:${ATRASO}"></i>Em atraso</button>`;
+  return `${cidade ? `<button type="button" data-mp="calor" aria-pressed="${MP.calor}" class="${MP.calor ? 'on' : ''}">Calor</button><button type="button" data-mp="circulos" aria-pressed="${MP.circulos}" class="${MP.circulos ? 'on' : ''}">Círculos</button>` : ''}<button type="button" data-mp="regiao" aria-pressed="${MP.regiao}" class="${MP.regiao ? 'on' : ''}" aria-label="Nossa região" title="Nossa região">Região</button><button type="button" data-mp="atraso" aria-pressed="${MP.atraso}" class="${MP.atraso ? 'on' : ''}"><i class="dot" style="background:${ATRASO}"></i>Em atraso</button>`;
 }
 
 // ---------- painéis ----------
@@ -371,6 +375,8 @@ function crumb() {
 
 function painelCidade() {
   const its = bairrosAtuais();
+  if (!its.length && MP.erro) return ''; // o aviso com "Tentar novamente" já está no alto do painel
+  if (!its.length && MP.resumoB.has(chaveU()) && !MP.carregando.has('bairros')) return `<div class="card"><b>Nenhum bairro encontrado em ${esc(nomeUnidade())}.</b><div style="margin-top:8px"><button type="button" class="btn b-dark" data-mp="tentar">${ic('refresh')} Tentar novamente</button></div></div>`;
   if (!its.length) return MP.carregando.has('bairros') ? carregandoCard('Carregando os bairros…') : carregandoCard('Abrindo o mapa…');
   const t = totaisUnidade();
   const casas = t.filiados + t.ex; const fora = t.ex - t.alvos;
@@ -643,6 +649,10 @@ export async function montarMapeamento() {
     MV.osm = Lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; colaboradores do <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', opacity: 0.9 });
     for (const k of ['calor', 'circulos', 'ruas', 'marcas', 'contorno', 'casas', 'parou', 'sel', 'sugr']) MV.camadas[k] = Lf.layerGroup().addTo(MV.mapa);
     MV.mapa.setView([-23.69, -46.76], 12);
+    // 22: quem já moveu o mapa não é puxado de volta quando os bairros terminam de chegar
+    MV.mexeu = false;
+    for (const ev of ['pointerdown', 'wheel']) el.addEventListener(ev, () => { MV.mexeu = true; }, { passive: true });
+    atualizarRegiaoMp();
     desenharBase();
     MV.mapa.on('zoomend', aoZoom);
     MV.mapa.on('moveend', aoMover);
@@ -651,6 +661,7 @@ export async function montarMapeamento() {
   await carregarBairros();
   carregarSugestoes(); // 15.3 (sem esperar)
   desenharTudo();
+  if (MV.mexeu) return;
   if (MP.modo === 'cidade') enquadrarUnidade();
   else if (MP.modo === 'sugestoes') enquadrarSugestoes();
   else if (MP.r != null) enquadrarRua(MP.r);
@@ -659,7 +670,15 @@ export async function montarMapeamento() {
 export function pararMapeamento() {
   clearTimeout(MV.timerMove);
   if (MV.mapa) { try { MV.mapa.remove(); } catch (_) { /* já saiu */ } }
-  Object.assign(MV, { mapa: null, el: null, camadas: {}, baseOk: false, ultimoBbox: '', osm: null });
+  Object.assign(MV, { mapa: null, el: null, camadas: {}, baseOk: false, ultimoBbox: '', osm: null, regiao: null, regiaoDe: '' });
+}
+/** 22: contorno tracejado da unidade (o mesmo do Mapa), conforme o filtro e o botão "Nossa região". */
+function atualizarRegiaoMp() {
+  const Lf = window.L; if (!Lf || !MV.mapa) return;
+  const u = MP.regiao ? unidadeDaRegiao() : '';
+  if (MV.regiao && MV.regiaoDe === u) return;
+  if (MV.regiao) MV.regiao.remove();
+  MV.regiao = u ? desenharRegiao(Lf, MV.mapa, u) : null; MV.regiaoDe = u;
 }
 
 // ---------- desenho ----------
@@ -934,7 +953,7 @@ function desenharSelecao() {
 function enquadrarUnidade() {
   if (!MV.mapa) return;
   const its = bairrosAtuais().filter((b) => b.lat != null);
-  if (!its.length) return;
+  if (!its.length) { const lim = limitesDaRegiao(unidadeDaRegiao()); if (lim.length) MV.mapa.fitBounds(lim, { padding: [20, 20] }); return; }
   MV.mapa.fitBounds(its.map((b) => [b.lat, b.lng]), { padding: [30, 30], maxZoom: 13 });
 }
 function enquadrarBairro(nome) {
@@ -945,6 +964,8 @@ function enquadrarBairro(nome) {
 }
 function enquadrarRua(r, { perto = false } = {}) {
   if (!MV.mapa) return;
+  // com um zoom animado em curso o Leaflet ignora o pedido: enquadra quando ele terminar
+  if (MV.mapa._animatingZoom) { MV.mapa.once('zoomend', () => { if (MP.r === Number(r)) enquadrarRua(r, { perto }); }); return; }
   const g = linhasDaRua(Number(r));
   const pts = g ? g.linhas.flat() : [];
   if (!pts.length) { const x = ruaR(r); if (x) MV.mapa.setView([x.lat, x.lng], 17); return; }
@@ -1262,8 +1283,9 @@ const ACOES = {
     }
     const b = document.querySelector('[data-mp="com-nomes"]'); if (b) b.setAttribute('aria-pressed', String(MP.comNomes));
   },
-  'zoom-mais'() { if (MV.mapa) MV.mapa.zoomIn(1); },
-  'zoom-menos'() { if (MV.mapa) MV.mapa.zoomOut(1); },
+  regiao() { MP.regiao = !MP.regiao; atualizarRegiaoMp(); atualizarMapeamento(); },
+  'zoom-mais'() { MV.mexeu = true; if (MV.mapa) MV.mapa.zoomIn(1); },
+  'zoom-menos'() { MV.mexeu = true; if (MV.mapa) MV.mapa.zoomOut(1); },
   enquadrar() { ACOES['ir-cidade'](); },
   // 17.2: botão Atualizar do topo: resumo por bairro e sugestões com fresco (a lista aberta e a ficha ficam)
   atualizar() {
@@ -1271,7 +1293,7 @@ const ACOES = {
     carregarBairros({ fresco: true }).then(() => { desenharTudo(); atualizarMapeamento(); });
     carregarSugestoes(true);
   },
-  tentar() { MP.erro = ''; if (!bairrosAtuais().length) carregarBairros(); else if (MP.modo === 'ficha' && MP.m) abrirFicha(MP.m); else if (MP.listaDe) carregarLista(MP.listaDe).then(() => { desenharTudo(); atualizarMapeamento(); }); else atualizarMapeamento(); },
+  tentar() { MP.erro = ''; if (!bairrosAtuais().length) carregarBairros({ fresco: true }).then(() => { desenharTudo(); if (MP.modo === 'cidade') enquadrarUnidade(); }); else if (MP.modo === 'ficha' && MP.m) abrirFicha(MP.m); else if (MP.listaDe) carregarLista(MP.listaDe).then(() => { desenharTudo(); atualizarMapeamento(); }); else atualizarMapeamento(); },
   nivel(b) {
     const v = b.dataset.v;
     if (v === 'Cidade') return ACOES['ir-cidade']();
@@ -1377,9 +1399,17 @@ if (typeof document !== 'undefined') {
     if (id === 'mp-unidade') {
       MP.unidade = e.target.value;
       Object.assign(MP, { modo: 'cidade', bairro: null, r: null, m: null, listaDe: null, busca: '' });
-      MV.ultimoBbox = '';
-      desenharBase(); desenharTudo(); atualizarMapeamento();
-      carregarBairros().then(() => { enquadrarUnidade(); desenharTudo(); atualizarMapeamento(); });
+      MV.ultimoBbox = ''; MV.mexeu = false; MP.erro = '';
+      fecharSug(); MP.sug = null;
+      Object.assign(SR, { resp: null, chaveU: '', erro: '' }); // as sugestões são de uma unidade só
+      const k = chaveU();
+      desenharBase(); atualizarRegiaoMp(); desenharTudo(); atualizarMapeamento();
+      carregarBairros().then(() => {
+        if (k !== chaveU()) return; // já trocou de unidade
+        if (MP.modo === 'cidade' && !MV.mexeu) enquadrarUnidade();
+        desenharTudo(); atualizarMapeamento();
+      });
+      carregarSugestoes();
     }
     if (id.startsWith('mp-f-')) { MP.filtros[id.slice(5)] = e.target.value.trim(); MP.listaLimite = 40; recarregarLista(); }
     if (id === 'mp-ordem') { MP.ordem = e.target.value; atualizarMapeamento(); }
@@ -1409,3 +1439,4 @@ export async function abrirDemoMapeamento(alvo) {
   return abrirBairro(decodeURIComponent(alvo));
 }
 export const _MP = MP; // testes
+export const _comUnidade = comUnidade; // testes

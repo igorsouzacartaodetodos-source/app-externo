@@ -88,7 +88,10 @@ function desenhar(trocouTela = false) {
   if (rota.nome === 'vendas' && antes !== 'vendas') { vendasUI.voltar = antes === 'eu' ? '#eu' : '#dia'; vendasUI.mes = mesDe(); }
   // Sistema do líder: outra sessão, outra casca (lider.js). Mudanças do vendedor não redesenham o líder.
   document.body.classList.toggle('modo-lider', rota.nome === 'lider');
-  if (rota.nome === 'lider') { if (trocouTela) desenharLider(tela, rota.id, true); return; }
+  if (rota.nome === 'lider') {
+    if (trocouTela) { desenharLider(tela, rota.id, true); liderUsouTela = false; tentarAtualizarVersao(); }
+    return;
+  }
   const semSessao = !E.sessao;
   if ((semSessao && rota.nome !== 'entrar') || (rota.nome === 'entrar' && !semSessao && !DEMO)) {
     if (semSessao) { rota = { nome: 'entrar', id: null }; } else { rota = { nome: 'dia', id: null }; }
@@ -1424,7 +1427,12 @@ document.addEventListener('click', (e) => { if (e.target.closest('#tela') && e.t
 // O service worker novo entra sozinho (skipWaiting). Quando ele assume e o vendedor NÃO está no meio de um
 // formulário ou folha, a página recarrega sozinha; senão recarrega assim que ele sair do formulário.
 let versaoNova = false;
+// 0.8.7 (22): líder e gestão consultam (pesquisa, filtro, rua aberta, trecho da rota) sem campo em foco, e a recarga
+// apagava a consulta. Se a pessoa já mexeu na tela, a versão nova espera ela trocar de aba.
+let liderUsouTela = false;
+for (const ev of ['pointerdown', 'keydown', 'input', 'wheel']) document.addEventListener(ev, () => { if (rota.nome === 'lider') liderUsouTela = true; }, { passive: true, capture: true });
 function noMeioDeAlgo() {
+  if (rota.nome === 'lider' && liderUsouTela) return true;
   if (folhas.children.length || document.querySelector('[role="dialog"]')) return true;
   if (rota.nome === 'anotar' || (rota.nome === 'venda' && rota.id)) return true;
   const a = document.activeElement;
