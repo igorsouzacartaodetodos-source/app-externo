@@ -215,8 +215,11 @@ ${rodapeDemo()}
 // ---------- 3. Anotar lead ----------
 export function proximosDias() {
   // Hoje, o próximo dia útil ("Amanhã" se for amanhã; numa sexta vira "Seg 21") e o dia útil seguinte (como "Sex 18").
-  // Não existe expediente no sábado nem no domingo.
-  const util = (d) => { while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return d; };
+  // Não existe expediente no sábado, no domingo nem em feriado (dias_sem_rota, que o servidor manda no login e no sync).
+  const sem = new Set((E.sessao && Array.isArray(E.sessao.dias_sem_rota) && E.sessao.dias_sem_rota) || []);
+  const p2 = (n) => String(n).padStart(2, '0');
+  const folga = (d) => d.getDay() === 0 || d.getDay() === 6 || sem.has(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`);
+  const util = (d) => { for (let n = 0; n < 40 && folga(d); n++) d.setDate(d.getDate() + 1); return d; };
   const hoje = new Date();
   const am = util(amanhaDe(hoje));
   const ehAmanha = mesmoDia(am, amanhaDe(hoje));

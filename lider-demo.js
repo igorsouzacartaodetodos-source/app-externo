@@ -465,7 +465,7 @@ function rotaDemo(cfg) {
         // o GPS treme 4–20 m; com jitter, no meio da parada um salto de ~jitter m (parte a parada em duas: o app junta)
         const salto = jit && n >= Math.floor(min / 2) && n < Math.floor(min / 2) + 2 ? jit : 0;
         const ang = rnd() * 6.28; const r = 4 + rnd() * 6;
-        // rota simplificada do servidor: parado, sobra só 1 ponto a cada 2 min
+        // parado, o celular manda menos: 1 ponto a cada 2 min
         if (n % 2 === 0 || salto || n === min - 1) pts.push({ min: t, ...ll(x + Math.cos(ang) * r + salto, y + Math.sin(ang) * r) });
       }
     }
@@ -508,7 +508,7 @@ function mapaDemo(dataStr) {
       chave: v.chave, nome: v.nome, ativo: true, unidade: "M'Boi Mirim",
       ultimo_ponto: ponto(ult), minutos_desde_ultimo_ponto: ehHoje ? agora - ult.min : Math.round((Date.now() - new Date(a, m - 1, d, 0, ult.min).getTime()) / 60000),
       primeiro_ponto: ponto(pts[0]), pontos_no_dia: pts.length,
-      rota: pts.map((p) => ({ em: quando(p.min), lat: p.lat, lng: p.lng })), rota_tolerancia_m: 15,
+      rota: pts.map((p) => ({ em: quando(p.min), lat: p.lat, lng: p.lng })), rota_tolerancia_m: 0, rota_fora_da_planilha: false,
       km, km_pontos_usados: pts.length,
       minutos_expediente_decorrido: decorrido, minutos_rota_ativa: decorrido - semSinal, minutos_sem_sinal: semSinal,
       sem_sinal_por_motivo: porMotivo,
@@ -542,5 +542,5 @@ function configParadaDemo(d) {
     return erro('dados_invalidos', 'Raio de 10 a 150 m e tempo de 5 a 60 min, em números inteiros.');
   }
   PARADA_DEMO.raio_m = Number(d.raio_m); PARADA_DEMO.min = Number(d.min);
-  return { ok: true, versao: '0.8.4', parada: { ...PARADA_DEMO }, servidor_em: isoLocal() };
+  return { ok: true, versao: '0.8.5', parada: { ...PARADA_DEMO }, servidor_em: isoLocal() };
 }

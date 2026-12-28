@@ -13,12 +13,15 @@ import { horaDoDado, htmlSelo } from './guardado.js';
 import {
   calcularRota, resumoRota, parametrosParada, validarParada, textoPonto, htmlBalaoPonto, htmlBalaoBloco, htmlFaixa, htmlLegendaRota,
   htmlResumoRota, htmlListaRota, htmlConfigParada, poucosPontos, corVel, duracaoMin, hm, COR_PARADA, blocoNaHora,
+  linhaDesenho, deslocarLinha, setasDaLinha, passagensNoLugar, htmlBalaoPassagens, htmlFoco,
 } from './rota.js';
+import { desenharRegiao, limitesDaRegiao, siglasDaUnidade } from './regiao.js';
 
 const M = {
   data: hojeTxt(), r: null, sel: '', erro: '', carregando: false, em: null, semRede: false, // 17.2: selo
   mapa: null, grupoV: null, grupoSel: null, ajusteFeito: '', relogio: null,
   rota: null, selK: '', cfgEdit: null, cfgMsg: '', balaoLL: null, quente: null, // v0.8.4 (19)
+  balaoFixo: false, regiao: true, grupoReg: null, regiaoDe: '', // v0.8.5 (20): trecho isolado, passagens e nossa região
 };
 let api = null;
 let lerGuardado = async () => null;
@@ -42,11 +45,11 @@ export function corDoPonto(min) {
 const MOTIVOS = {
   gps_desligado: 'GPS desligado', sem_permissao: 'sem permissão de localização', economia_bateria: 'economia de bateria',
   sem_internet: 'sem internet', servico_parado: 'app parado', reiniciou: 'celular reiniciou', hora_mexida: 'hora do celular mexida',
-  sem_motivo: 'sem motivo informado', '': 'sem motivo informado',
+  sem_motivo: 'motivo não identificado', '': 'motivo não identificado',
 };
 const motivoTxt = (m) => MOTIVOS[m ?? ''] || String(m).replace(/_/g, ' ');
 const CONFERENCIA = {
-  conferida: ['conferida pela rota', 't-g'], pendente: ['conferindo', 't-n'], sem_passar: ['sem passar no endereço', 't-q'],
+  conferida: ['conferida pela rota', 't-g'], pendente: ['conferindo', 't-n'], sem_passar: ['a confirmar: rota longe do endereço', 't-m'],
   sem_rota: ['sem rota para conferir', 't-n'], sem_casa: ['lead sem endereço no mapa', 't-n'], aparelho_gestao: ['aparelho da gestão', 't-n'],
 };
 const hh = (iso) => { const d = data(iso); return d ? hora(d).replace(':', 'h') : ''; };
@@ -60,6 +63,7 @@ const inicial = (nome) => (String(nome || '?').trim()[0] || '?').toUpperCase();
 const somaTxt = (partes, total, fmt) => (partes.length > 1 ? `${partes.map(fmt).join(' + ')} = ${fmt(total)}` : fmt(total));
 const textoBuraco = (b) => `sem sinal ${hh(b.inicio)}–${b.aberto ? 'agora' : hh(b.fim)} (${motivoTxt(b.motivo)})`;
 function quandoPonto(v) {
+  if (v.rota_fora_da_planilha) return 'rota deste dia fora do painel';
   if (!v.ultimo_ponto) return 'sem ponto neste dia';
   const m = v.minutos_desde_ultimo_ponto;
   return `último ponto ${hh(v.ultimo_ponto.em)}${m != null && M.data === hojeTxt() ? ` · há ${fmtMin(m)}` : ''}`;
@@ -72,9 +76,9 @@ export function htmlMapa() {
 <div class="row"><label class="chip-l">${ic('calendar')}<span class="sr">Dia</span><input type="date" id="l-data-mapa" value="${esc(M.data)}" max="${hojeTxt()}"></label>
 <button type="button" class="chip-l" data-l="mapa-recarregar">${ic('refresh')} Atualizar</button></div></div>
 <div id="mapa-erro">${M.erro ? `<div class="banner" style="background:#FDE3DF;color:#7E2214"><b>${esc(M.erro)}</b></div>` : ''}</div>
-<div class="grid gmapa"><div class="card mapa-card"><div class="mapa-caixa"><div id="mapa-l" role="region" aria-label="Mapa com a posição dos vendedores"></div><div id="mapa-balao" class="rb" role="status" hidden></div></div>
-<div class="mapa-legenda"><span><i style="background:${CORES_PIN.verde}"></i>agora (até 5 min)</span><span><i style="background:${CORES_PIN.amarelo}"></i>até 30 min</span><span><i style="background:${CORES_PIN.cinza}"></i>mais de 30 min</span><span><b class="tracejado"></b>sem sinal</span></div>
-<div id="mapa-rota" class="mapa-rota"${M.sel ? '' : ' hidden'}><div class="lbl">Linha do dia</div><div id="mapa-rota-faixa">${htmlFaixaAtual()}</div>${htmlLegendaRota()}<div id="mapa-rota-conta" class="rf-conta">${htmlContaAtual()}</div><div id="mapa-rota-cfg" class="rc">${htmlCfgAtual()}</div></div></div>
+<div class="grid gmapa"><div class="card mapa-card"><div class="mapa-caixa"><div id="mapa-l" role="region" aria-label="Mapa com a posição dos vendedores"></div><div id="mapa-balao" class="rb" role="status" hidden></div><div id="mapa-foco" class="mapa-foco" role="group" aria-label="Trecho em destaque" hidden></div></div>
+<div class="mapa-legenda"><span><i style="background:${CORES_PIN.verde}"></i>agora (até 5 min)</span><span><i style="background:${CORES_PIN.amarelo}"></i>até 30 min</span><span><i style="background:${CORES_PIN.cinza}"></i>mais de 30 min</span><span><b class="tracejado"></b>sem sinal</span><button type="button" class="mapa-reg" id="mapa-regiao" aria-pressed="${M.regiao}"><i></i>Nossa região</button></div>
+<div id="mapa-rota" class="mapa-rota"${M.sel ? '' : ' hidden'}><div class="lbl">Linha do dia</div><div id="mapa-rota-faixa">${htmlFaixaAtual()}</div>${htmlLegendaRota()}<div class="note">As setas mostram o sentido: na mesma rua, ida e volta ficam lado a lado. Clique na linha para ver cada horário em que ele passou ali.</div><div id="mapa-rota-conta" class="rf-conta">${htmlContaAtual()}</div><div id="mapa-rota-cfg" class="rc">${htmlCfgAtual()}</div></div></div>
 <div id="mapa-painel">${painel()}</div></div>`;
 }
 
@@ -90,9 +94,9 @@ function painel() {
   if (v) return detalhe(v);
   const e = M.r.equipe || {};
   const exp = M.r.expediente || {};
-  const lista = vs.map((x) => `<button type="button" class="mapa-v" data-l="mapa-sel" data-id="${esc(x.chave)}">${pinHtml(x)}<span class="flex1"><b>${esc(x.nome)}</b><span class="sub">${esc(quandoPonto(x))}</span></span><span class="mapa-v-num"><b>${esc(fmtKm(x.km))}</b><span class="sub">${num(x.minutos_sem_sinal) ? `${esc(fmtMin(x.minutos_sem_sinal))} sem sinal` : 'sem buraco'}</span></span>${ic('chevron-right')}</button>`).join('')
+  const lista = vs.map((x) => `<button type="button" class="mapa-v" data-l="mapa-sel" data-id="${esc(x.chave)}">${pinHtml(x)}<span class="flex1"><b>${esc(x.nome)}</b><span class="sub">${esc(quandoPonto(x))}</span></span><span class="mapa-v-num"><b>${esc(fmtKm(x.km))}</b><span class="sub">${x.rota_fora_da_planilha ? '' : num(x.minutos_sem_sinal) ? `${esc(fmtMin(x.minutos_sem_sinal))} sem sinal` : 'sem buraco'}</span></span>${ic('chevron-right')}</button>`).join('')
     || '<div class="vazio">Nenhum vendedor com rota neste dia.</div>';
-  return `<div class="card"><div class="lbl">Vendedores · toque para ver a rota</div>${lista}</div>
+  return `<div class="card"><div class="lbl">Vendedores · toque para ver a rota</div>${lista}${vs.some((x) => x.rota_fora_da_planilha) ? avisoForaDaPlanilha() : ''}</div>
 <div class="card" style="margin-top:12px"><div class="lbl">Equipe no dia${exp.dia_util === false ? ' · sem expediente' : ''}</div>
 <table><tbody>
 <tr><td>Km andados</td><td><b>${esc(fmtKm(e.km))}</b></td></tr>
@@ -104,7 +108,17 @@ function painel() {
 <div class="note">Km: ${esc(somaTxt(vs.map((x) => x.km), e.km, fmtKm))}<br>Rota ativa + sem sinal = ${esc(fmtMin(e.minutos_rota_ativa))} + ${esc(fmtMin(e.minutos_sem_sinal))} = ${esc(fmtMin(e.minutos_expediente_decorrido))} de expediente (soma de ${num(e.vendedores)} ${num(e.vendedores) === 1 ? 'vendedor' : 'vendedores'})</div></div>`;
 }
 
+const diaBr = (d) => (/^\d{4}-\d\d-\d\d$/.test(String(d)) ? `${d.slice(8)}/${d.slice(5, 7)}` : '');
+function avisoForaDaPlanilha() {
+  const desde = diaBr(M.r && M.r.rota_desde);
+  return `<div class="banner" style="background:#EEF4EA;color:#0F3D2E;margin-top:12px">A rota deste dia não está mais no painel${desde ? `, que guarda de ${desde} em diante` : ''}. Os pontos continuam guardados no banco. Isto não quer dizer que o vendedor ficou sem sinal.</div>`;
+}
+
 function detalhe(v) {
+  if (v.rota_fora_da_planilha) {
+    return `<div class="card"><div class="row" style="justify-content:space-between"><div class="row">${pinHtml(v, true)}<div style="font-size:18px;font-weight:700">${esc(v.nome)}</div></div>
+<button type="button" class="btn b-out" data-l="mapa-sel" data-id="" aria-label="Ver todos">${ic('users')} Todos</button></div>${avisoForaDaPlanilha()}</div>`;
+  }
   const motivos = Object.entries(v.sem_sinal_por_motivo || {}).filter(([, m]) => num(m) > 0);
   const buracos = v.buracos || [];
   const anot = v.leads_anotados || [];
@@ -157,7 +171,7 @@ function rotaAtual() {
 const chaveBloco = (b) => (b ? `${b.tipo}|${b.de}` : '');
 const indiceSel = (R) => (R && M.selK ? R.blocos.findIndex((b) => chaveBloco(b) === M.selK) : -1);
 
-function htmlFaixaAtual() { const R = rotaAtual(); return R && R.blocos.length ? htmlFaixa(R.blocos, R.T0, R.T1) : '<div class="sub">Sem pontos suficientes neste dia para a linha do dia.</div>'; }
+function htmlFaixaAtual() { const R = rotaAtual(); return R && R.blocos.length ? htmlFaixa(R.blocos, R.T0, R.T1) : `<div class="sub">${R && R.v && R.v.rota_fora_da_planilha ? 'A rota deste dia está guardada no banco, fora do painel.' : 'Sem pontos suficientes neste dia para a linha do dia.'}</div>`; }
 function htmlContaAtual() {
   const R = rotaAtual(); if (!R || !R.blocos.length) return '';
   const { res } = R;
@@ -172,8 +186,8 @@ function htmlCfgAtual() {
 function htmlRotaDetalhe() {
   const R = rotaAtual(); if (!R) return '';
   return `<div class="lbl" style="margin-top:14px">Resumo do dia</div><div id="mapa-rota-res">${htmlResumoRota(R.res, { par: R.par, semRegistros: R.semRegistros, poucosPontos: R.poucos })}</div>
-<div class="lbl" style="margin-top:14px">Paradas e trechos · ${R.blocos.length}</div><div id="mapa-rota-lista" class="rl">${htmlListaRota(R.blocos, { semRegistros: R.semRegistros })}</div>
-<div class="note">Toque num item para ir até ele no mapa. Âmbar = parada de ${esc(R.par.min)} min ou mais sem nenhum registro no app.</div>`;
+<div class="row" style="justify-content:space-between;margin-top:14px"><div class="lbl" style="margin:0">Paradas e trechos · ${R.blocos.length}</div><button type="button" class="mf-v mf-lista" data-foco="tudo" hidden>Ver rota inteira</button></div><div id="mapa-rota-lista" class="rl">${htmlListaRota(R.blocos, { semRegistros: R.semRegistros })}</div>
+<div class="note">Toque num item para ver só ele no mapa. Âmbar = parada de ${esc(R.par.min)} min ou mais sem registro no app: pode ser almoço, espera ou conversa ainda não registrada.</div>`;
 }
 /** Redesenha só o que depende do cálculo (troca dos campos da gestão): faixa, conta, resumo, lista e camadas. */
 function redesenharRota() {
@@ -197,14 +211,19 @@ function atualizarCaixaRota() {
 }
 function marcarSel() {
   const k = indiceSel(M.rota);
+  if (k < 0 && M.selK && M.rota) M.selK = ''; // o trecho deixou de existir (regra da parada mudou, chegou ponto novo)
+  const foco = document.getElementById('mapa-foco');
+  if (foco) { foco.hidden = k < 0; foco.innerHTML = k < 0 ? '' : htmlFoco(M.rota.blocos, k); }
+  document.querySelectorAll('.mf-lista').forEach((x) => { x.hidden = k < 0; });
   document.querySelectorAll('#mapa-rota-faixa .sel, #mapa-rota-lista .sel').forEach((x) => x.classList.remove('sel'));
   if (k < 0) return;
   document.querySelectorAll(`#mapa-rota-faixa [data-rk="${k}"], #mapa-rota-lista [data-rk="${k}"]`).forEach((x) => x.classList.add('sel'));
 }
 
 // Balão (div sobre o mapa, posição presa a um ponto do mapa: acompanha o arrastar e o zoom)
-function mostrarBalao(ll, html) {
+function mostrarBalao(ll, html, fixo = false) {
   const b = document.getElementById('mapa-balao'); if (!b || !M.mapa) return;
+  M.balaoFixo = fixo; b.classList.toggle('rb-fixo', fixo);
   b.innerHTML = html; b.hidden = false; M.balaoLL = ll; posicionarBalao();
 }
 function posicionarBalao() {
@@ -212,12 +231,16 @@ function posicionarBalao() {
   const p = M.mapa.latLngToContainerPoint(M.balaoLL);
   const w = document.getElementById('mapa-l').clientWidth;
   b.style.left = `${Math.max(b.offsetWidth / 2 + 4, Math.min(w - b.offsetWidth / 2 - 4, p.x))}px`;
-  b.style.top = `${p.y}px`;
-  b.classList.toggle('rb-baixo', p.y < b.offsetHeight + 24);
+  // 20: nunca sai do mapa (balão alto no celular): abre para o lado com mais espaço e encosta na borda
+  const h = b.offsetHeight; const H = document.getElementById('mapa-l').clientHeight;
+  const baixo = p.y < h + 24 && H - p.y > p.y;
+  const y = baixo ? Math.min(p.y, H - h - 22) : Math.max(p.y, h + 18);
+  b.style.top = `${y}px`;
+  b.classList.toggle('rb-baixo', baixo);
 }
 function esconderBalao() {
   const b = document.getElementById('mapa-balao'); if (b) b.hidden = true;
-  M.balaoLL = null;
+  M.balaoLL = null; M.balaoFixo = false;
   if (M.quente) M.quente.setStyle({ opacity: 0, fillOpacity: 0 });
   const c = document.getElementById('rota-cursor'); if (c) c.style.display = 'none';
 }
@@ -236,20 +259,32 @@ function mostrarParada(b) {
   mostrarBalao([b.lat, b.lng], htmlBalaoBloco(b, { semRegistros: M.rota && M.rota.semRegistros }));
   moverCursor(b.de);
 }
-/** Ponto da linha mais próximo do cursor/toque (até 22 px) ou -1. */
-function pontoPerto(cp) {
-  const R = M.rota; if (!R || !M.mapa) return -1;
-  let m = -1; let d = Infinity;
-  R.pts.forEach((q, k) => { const p = M.mapa.latLngToContainerPoint([q.lat, q.lng]); const dd = Math.hypot(p.x - cp.x, p.y - cp.y); if (dd < d) { d = dd; m = k; } });
-  return d <= 22 ? m : -1;
+/** Passagens no lugar do cursor/toque (com um trecho isolado, só as dele). */
+function passagensPerto(cp) {
+  const R = M.rota; if (!R || !M.mapa) return [];
+  const k = indiceSel(R);
+  const px = R.pts.map((q) => M.mapa.latLngToContainerPoint([q.lat, q.lng]));
+  return passagensNoLugar(px, R.pts, R.blocos, cp, 18, k < 0 ? null : k);
 }
 function aoApontarMapa(e) {
   if (!M.rota || !M.rota.pts.length || (M.mapa.dragging && M.mapa.dragging.moving && M.mapa.dragging.moving())) return;
+  const clique = e.type === 'click';
+  if (M.balaoFixo && !clique) return; // o balão clicado fica até o próximo clique
   const alvo = e.originalEvent && e.originalEvent.target;
   if (alvo && alvo.closest && alvo.closest('.rp-leaflet')) return; // a parada tem o balão dela
-  const k = pontoPerto(e.containerPoint);
-  if (k < 0) { esconderBalao(); return; }
-  mostrarPonto(k);
+  const R = M.rota;
+  const lista = passagensPerto(e.containerPoint);
+  if (!lista.length) { esconderBalao(); return; }
+  const q = R.pts[lista[0].k];
+  if (M.quente) M.quente.setLatLng(e.latlng).setStyle({ opacity: 1, fillOpacity: 1 });
+  mostrarBalao([e.latlng.lat, e.latlng.lng], htmlBalaoPassagens(lista, R.pts, R.blocos, { fixo: clique, isolado: indiceSel(R) >= 0 }), clique);
+  moverCursor(q.em);
+}
+/** Volta a mostrar a rota do dia inteira. */
+export function verRotaInteira() {
+  if (!M.selK) return;
+  M.selK = ''; M.ajusteFeito = '';
+  esconderBalao(); marcarSel(); desenharCamadas();
 }
 /** Vai até um bloco (lista, faixa ou parada no mapa): destaca nos três lugares e mostra o balão. */
 export function selecionarBloco(k) {
@@ -265,8 +300,7 @@ export function selecionarBloco(k) {
   } else {
     const pts = R.pts.slice(b.i, b.j + 1).map((q) => [q.lat, q.lng]);
     M.mapa.fitBounds(Lf.latLngBounds(pts), { padding: [48, 48], maxZoom: 18 });
-    const meio = R.pts[b.i + Math.floor((b.j - b.i) / 2)];
-    mostrarBalao([meio.lat, meio.lng], htmlBalaoBloco(b));
+    esconderBalao(); // 20: a barra do trecho já diz horário, km e velocidade; o balão cobria a linha
     moverCursor(b.de);
   }
   // celular: a lista fica embaixo do mapa; ao tocar num item, o mapa volta para a tela
@@ -296,10 +330,15 @@ function ligarOuvintesRota() {
   document.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' || e.buttons) naFaixa(e); });
   document.addEventListener('pointerout', (e) => { if (e.target.closest && e.target.closest('#rota-faixa') && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#rota-faixa')) && e.pointerType === 'mouse') esconderBalao(); });
   document.addEventListener('click', (e) => {
-    const it = e.target.closest && e.target.closest('#mapa-rota-faixa [data-rk], #mapa-rota-lista [data-rk]');
-    if (it) { e.preventDefault(); selecionarBloco(Number(it.dataset.rk)); return; }
+    const it = e.target.closest && e.target.closest('#mapa-rota-faixa [data-rk], #mapa-rota-lista [data-rk], #mapa-balao [data-rk]');
+    if (it) { e.preventDefault(); const k = Number(it.dataset.rk); if (k === indiceSel(M.rota)) verRotaInteira(); else selecionarBloco(k); return; }
+    const fc = e.target.closest && e.target.closest('[data-foco]');
+    if (fc) { e.preventDefault(); if (fc.dataset.foco === 'tudo') verRotaInteira(); else selecionarBloco(indiceSel(M.rota) + Number(fc.dataset.foco)); return; }
+    const rg = e.target.closest && e.target.closest('#mapa-regiao');
+    if (rg) { e.preventDefault(); M.regiao = !M.regiao; rg.setAttribute('aria-pressed', String(M.regiao)); atualizarRegiao(); return; }
     if (e.target.closest && e.target.closest('#rota-cfg-salvar')) { e.preventDefault(); salvarParada(); }
   });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && M.selK && document.getElementById('mapa-l')) verRotaInteira(); });
   document.addEventListener('input', (e) => {
     if (!e.target || (e.target.id !== 'rota-cfg-raio' && e.target.id !== 'rota-cfg-min')) return;
     const raio = Number(document.getElementById('rota-cfg-raio').value); const min = Number(document.getElementById('rota-cfg-min').value);
@@ -341,25 +380,44 @@ function desenharRotaCamadas(Lf, v) {
   const g = M.grupoSel;
   const k = indiceSel(R);
   const sel = k >= 0 ? R.blocos[k] : null;
-  if (sel && sel.tipo !== 'parada') {
-    Lf.polyline(R.pts.slice(sel.i, sel.j + 1).map((q) => [q.lat, q.lng]), { color: '#C8F04D', weight: 16, opacity: 0.8, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g);
-  }
+  const vis = (b) => !sel || b === sel; // 20: com um trecho escolhido, só ele aparece
+  const z = M.mapa.getZoom(); const lado = z >= 16 ? 5 : z >= 14 ? 4 : 2.5;
   for (const b of R.blocos) {
-    if (b.tipo !== 'trecho') continue;
-    Lf.polyline(R.pts.slice(b.i, b.j + 1).map((q) => [q.lat, q.lng]), { color: corVel(b.kmh), weight: 5, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g);
+    if (b.tipo !== 'trecho' || !vis(b)) continue;
+    const px = deslocarLinha(linhaDesenho(R.pts.slice(b.i, b.j + 1)).map((q) => M.mapa.latLngToLayerPoint([q.lat, q.lng])), lado);
+    if (px.length < 2) continue;
+    const ll = px.map((q) => M.mapa.layerPointToLatLng(Lf.point(q.x, q.y)));
+    Lf.polyline(ll, { color: '#fff', weight: 8, opacity: 0.85, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g);
+    Lf.polyline(ll, { color: corVel(b.kmh), weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g);
+    for (const s of setasDaLinha(px, sel ? 70 : 95)) {
+      Lf.marker(M.mapa.layerPointToLatLng(Lf.point(s.x, s.y)), { interactive: false, keyboard: false, zIndexOffset: 200,
+        icon: Lf.divIcon({ className: 'rs-leaflet', html: `<svg viewBox="0 0 14 14" width="14" height="14" style="transform:rotate(${s.graus}deg)" aria-hidden="true"><path d="M3 1.5 11.5 7 3 12.5 5 7z" fill="#fff" stroke="#14231B" stroke-width="1.1" stroke-linejoin="round"/></svg>`, iconSize: [14, 14], iconAnchor: [7, 7] }) }).addTo(g);
+    }
+  }
+  if (sel && sel.tipo === 'parada') Lf.circle([sel.lat, sel.lng], { radius: R.par.raio_m, color: '#0F3D2E', weight: 2, fillColor: '#C8F04D', fillOpacity: 0.25, interactive: false }).addTo(g);
+  if (sel && sel.tipo !== 'parada') { // começo e fim do trecho isolado, com o horário
+    [[sel.i, 'início', 'left'], [sel.j, 'fim', 'right']].forEach(([n, t, dir]) => {
+      const q = R.pts[n];
+      Lf.circleMarker([q.lat, q.lng], { radius: 6, color: '#0F3D2E', weight: 3, fillColor: t === 'fim' ? '#C8F04D' : '#fff', fillOpacity: 1, interactive: false })
+        .bindTooltip(esc(`${t} ${hm(q.em)}`), { permanent: true, direction: dir, offset: [dir === 'left' ? -8 : 8, 0], className: 'tt-hora' }).addTo(g);
+    });
   }
   // buraco sem a lista do servidor (servidor antigo/rota sem buracos): tracejado entre os pontos
   if (!Array.isArray(v.buracos)) {
-    for (const b of R.blocos.filter((x) => x.tipo === 'buraco')) {
+    for (const b of R.blocos.filter((x) => x.tipo === 'buraco' && !sel)) {
       Lf.polyline([[R.pts[b.i].lat, R.pts[b.i].lng], [R.pts[b.j].lat, R.pts[b.j].lng]], { color: '#E5533D', weight: 5, dashArray: '10 8', interactive: false }).addTo(g);
     }
+  }
+  if (sel && sel.tipo === 'buraco') {
+    const p = [R.pts[sel.i], R.pts[sel.j]].map((q) => [q.lat, q.lng]);
+    Lf.polyline(p, { color: '#E5533D', weight: 5, dashArray: '10 8', interactive: false }).addTo(g);
   }
   // marcos de 30 em 30 min (fora de parada e de buraco)
   if (R.blocos.length) {
     const t0 = new Date(R.blocos[0].de); t0.setSeconds(0, 0); t0.setMinutes(t0.getMinutes() < 30 ? 30 : 60);
     for (let t = t0.getTime(); t < R.blocos[R.blocos.length - 1].ate; t += 30 * 60000) {
       const b = blocoNaHora(R.blocos, t);
-      if (!b || b.tipo !== 'trecho') continue;
+      if (!b || b.tipo !== 'trecho' || !vis(b)) continue;
       const pos = posicaoNaHora(v.rota || [], new Date(t).toISOString());
       if (!pos) continue;
       Lf.circleMarker(pos, { radius: 3.5, color: '#0F3D2E', weight: 2.5, fillColor: '#fff', fillOpacity: 1, interactive: false })
@@ -367,7 +425,7 @@ function desenharRotaCamadas(Lf, v) {
     }
   }
   R.blocos.forEach((b, n) => {
-    if (b.tipo !== 'parada') return;
+    if (b.tipo !== 'parada' || !vis(b)) return;
     const sem = !b.regs.length; const [fundo, txt] = sem ? COR_PARADA.sem : COR_PARADA.com;
     const d = duracaoMin(b); const tam = Math.round(Math.min(46, 30 + d / 4));
     const icone = Lf.divIcon({ className: 'rp-leaflet', html: `<span class="rp${n === k ? ' rp-sel' : ''}" style="width:${tam}px;height:${tam}px;background:${fundo};color:${txt}">${Math.round(d)}m</span>`, iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] });
@@ -421,7 +479,9 @@ export async function montarMapa() {
     M.grupoSel = Lf.layerGroup().addTo(M.mapa);
     M.ajusteFeito = '';
     // 19: balão de horário ao passar o cursor ou tocar na linha
-    M.mapa.on('mousemove', aoApontarMapa).on('click', aoApontarMapa).on('mouseout', esconderBalao).on('move zoom', posicionarBalao);
+    M.mapa.on('mousemove', aoApontarMapa).on('click', aoApontarMapa).on('mouseout', () => { if (!M.balaoFixo) esconderBalao(); }).on('move zoom', posicionarBalao);
+    // 20: as linhas lado a lado e as setas são medidas em pixels: refaz quando o zoom muda
+    M.mapa.on('zoomend', () => { if (M.sel) desenharCamadas(); });
   }
   ligarOuvintesRota();
   desenharCamadas();
@@ -432,7 +492,7 @@ export async function montarMapa() {
 export function pararMapa() {
   clearInterval(M.relogio); M.relogio = null;
   if (M.mapa) { try { M.mapa.remove(); } catch (_) { /* já saiu */ } }
-  M.mapa = null; M.grupoV = null; M.grupoSel = null; M.ajusteFeito = ''; M.quente = null; M.balaoLL = null;
+  M.mapa = null; M.grupoV = null; M.grupoSel = null; M.ajusteFeito = ''; M.quente = null; M.balaoLL = null; M.grupoReg = null; M.regiaoDe = ''; M.balaoFixo = false;
 }
 
 const INTERVALO_MS = 2 * 60000; // I12: a cada 2 min (antes 1 min), só com a tela visível
@@ -475,14 +535,26 @@ function posicaoNaHora(rota, iso) {
   return [ant.lat, ant.lng];
 }
 
+/** 20: contorno da nossa região (o líder vê a unidade dele; a gestão, as duas). */
+function atualizarRegiao() {
+  const Lf = window.L; if (!Lf || !M.mapa) return;
+  const u = M.regiao && M.r ? String(M.r.unidade || '') : '';
+  if (M.grupoReg && M.regiaoDe === u) return;
+  if (M.grupoReg) M.grupoReg.remove();
+  M.grupoReg = u ? desenharRegiao(Lf, M.mapa, u) : null; M.regiaoDe = u;
+}
+
 function desenharCamadas() {
   const Lf = window.L;
   if (!Lf || !M.mapa || !M.r) return;
+  atualizarRegiao();
   M.grupoV.clearLayers(); M.grupoSel.clearLayers();
   const vs = M.r.vendedores || [];
   const limitesV = [];
+  const Rs = M.selK ? rotaAtual() : null; const ks = indiceSel(Rs); const so = ks >= 0 ? Rs.blocos[ks] : null;
+  const noTrecho = (em) => { if (!so) return true; const t = data(em)?.getTime(); return t >= so.de && t <= so.ate; };
   for (const v of vs) {
-    if (!v.ultimo_ponto) continue;
+    if (!v.ultimo_ponto || so) continue;
     const ll = [v.ultimo_ponto.lat, v.ultimo_ponto.lng];
     limitesV.push(ll);
     const icone = Lf.divIcon({ className: 'pin-leaflet', html: pinHtml(v, v.chave === M.sel), iconSize: [36, 36], iconAnchor: [18, 18] });
@@ -510,32 +582,33 @@ function desenharCamadas() {
     // 19: a linha sai colorida pela velocidade (trechos), com paradas e marcos de horário (rota.js)
     if (!rotaAtual() || !M.rota.blocos.length) pedacos.forEach((pd) => { if (pd.length > 1) Lf.polyline(pd, { color: '#0F3D2E', weight: 4, opacity: 0.85 }).addTo(M.grupoSel); });
     else desenharRotaCamadas(Lf, v);
-    for (const b of buracos) {
+    for (const b of so ? [] : buracos) {
       const a = posicaoNaHora(rota, b.inicio); const z = posicaoNaHora(rota, b.fim);
       if (!a || !z || (Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6)) continue; // sem ponto antes (começo do dia): só na lista
       const linha = Lf.polyline([a, z], { color: '#E5533D', weight: 5, dashArray: '10 8', opacity: 1 }).addTo(M.grupoSel);
       // etiqueta acima do tracejado (não por cima dele)
       // C2: o Leaflet põe o texto do tooltip como HTML; o motivo vem do aparelho (texto livre): sempre escapar.
-      linha.bindTooltip(esc(textoBuraco(b)), { permanent: true, direction: 'top', offset: [0, -12], className: 'tt-buraco' });
+      linha.bindTooltip(esc(textoBuraco(b)), { permanent: num(b.minutos) >= 30, // os curtos aparecem ao apontar ou tocar (se amontoavam)
+         direction: 'top', offset: [0, -12], className: 'tt-buraco' });
     }
-    if (pts.length) {
+    if (pts.length && !so) {
       Lf.circleMarker(pts[0], { radius: 6, color: '#0F3D2E', weight: 3, fillColor: '#fff', fillOpacity: 1 })
         .bindTooltip(esc(`início ${hh(rota[0].em)}`), { direction: 'top' }).addTo(M.grupoSel);
     }
     for (const a of v.leads_anotados || []) {
-      if (a.lat == null || a.lng == null) continue;
+      if (a.lat == null || a.lng == null || !noTrecho(a.em)) continue;
       Lf.circleMarker([a.lat, a.lng], { radius: 7, color: a.longe_da_rota ? '#E5533D' : '#0F3D2E', weight: 2.5, fillColor: '#C8F04D', fillOpacity: 1 })
         .bindPopup(`<b>Lead registrado ${esc(hh(a.em))}</b><br>${esc(a.nome || '')}${a.longe_da_rota ? '<br>longe da rota' : ''}`).addTo(M.grupoSel);
     }
     for (const c of v.checkins || []) {
-      if (c.lat == null || c.lng == null) continue;
+      if (c.lat == null || c.lng == null || !noTrecho(c.em)) continue;
       Lf.circleMarker([c.lat, c.lng], { radius: 6, color: '#24578A', weight: 2, fillColor: '#E0EEFA', fillOpacity: 1 })
         .bindPopup(`<b>Check-in ${esc(hh(c.em))}</b><br>${esc(c.nome || '')}`).addTo(M.grupoSel);
     }
     for (const x of v.visitas || []) {
       const pos = posicaoNaHora(rota, x.em);
-      if (!pos) continue;
-      const cor = x.conferencia === 'conferida' ? '#2E8B57' : x.conferencia === 'sem_passar' ? '#E5533D' : '#8A9A90';
+      if (!pos || !noTrecho(x.em)) continue;
+      const cor = x.conferencia === 'conferida' ? '#2E8B57' : x.conferencia === 'sem_passar' ? '#E3A21A' : '#8A9A90';
       const [t] = CONFERENCIA[x.conferencia] || [x.conferencia || ''];
       Lf.circleMarker(pos, { radius: 7, color: '#fff', weight: 2.5, fillColor: cor, fillOpacity: 1 })
         .bindPopup(`<b>Visita ${esc(hh(x.em))}</b><br>${esc(x.nome || '')}<br>${esc(t)}`).addTo(M.grupoSel);
@@ -543,13 +616,16 @@ function desenharCamadas() {
     const lim = [...pts];
     if (v.ultimo_ponto) lim.push([v.ultimo_ponto.lat, v.ultimo_ponto.lng]);
     if (lim.length && M.ajusteFeito !== `${M.data}|${v.chave}`) {
-      M.mapa.fitBounds(Lf.latLngBounds(lim), { padding: [36, 36], maxZoom: 17 });
-      M.ajusteFeito = `${M.data}|${v.chave}`;
+      M.ajusteFeito = `${M.data}|${v.chave}`; // antes do fitBounds: o zoomend redesenha
+      if (!so) M.mapa.fitBounds(Lf.latLngBounds(lim), { padding: [36, 36], maxZoom: 17 });
     }
   } else if (limitesV.length && M.ajusteFeito !== `${M.data}|todos`) {
     if (limitesV.length === 1) M.mapa.setView(limitesV[0], 15);
     else M.mapa.fitBounds(Lf.latLngBounds(limitesV), { padding: [48, 48], maxZoom: 16 });
     M.ajusteFeito = `${M.data}|todos`;
+  } else if (!v && !limitesV.length && M.ajusteFeito !== `${M.data}|regiao` && siglasDaUnidade(M.r.unidade).length) {
+    M.ajusteFeito = `${M.data}|regiao`; // ninguém com ponto no dia: mostra a região
+    M.mapa.fitBounds(Lf.latLngBounds(limitesDaRegiao(M.r.unidade)), { padding: [16, 16] });
   }
 }
 

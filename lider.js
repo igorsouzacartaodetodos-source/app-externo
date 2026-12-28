@@ -210,7 +210,7 @@ function telaHoje() {
 
   const situacao = (v) => {
     const sync = data(v.ultimo_sync_em);
-    if (!sync || !mesmoDia(sync, new Date())) return '<span class="tag t-q">sem envio hoje</span>';
+    if (!sync || !mesmoDia(sync, new Date())) return '<span class="tag t-n" title="Pode ser falta de internet no celular">nada recebido hoje</span>';
     if (num(v.retornos_atrasados)) return '<span class="tag t-m">retorno atrasado</span>';
     return '<span class="tag t-g">em dia</span>';
   };
@@ -236,7 +236,7 @@ ${barra('Leads novos', e.leads_novos, '#9CC9AE')}${barra('Contatos com conversa'
 
   const abertos = (st.alertas || []).filter((a) => a.status === 'aberto');
   const atencao = `<div class="card"><div class="row" style="justify-content:space-between"><div class="lbl" style="margin:0">Atenção</div><span class="tag ${abertos.length ? 't-q' : 't-g'}">${abertos.length} ${abertos.length === 1 ? 'aberto' : 'abertos'}</span></div>
-<div style="font-size:13px;margin-top:10px">${abertos.slice(0, 5).map((a) => `<a href="#lider/atencao" data-l="ver-alerta" data-id="${esc(a.alerta_id)}" class="row" style="gap:8px;margin-bottom:9px;align-items:flex-start"><span class="ponto" style="background:${a.gravidade === 'alta' ? '#E5533D' : '#F2A93B'}"></span><div><b>${esc(a.tipo)}</b><br><span class="sub">${esc(nomeVend(a.vendedor, a.vendedor_nome))} · ${esc(quandoL(a.criado_em))}</span></div></a>`).join('') || '<div class="sub">Nada aberto.</div>'}
+<div style="font-size:13px;margin-top:10px">${abertos.slice(0, 5).map((a) => `<a href="#lider/atencao" data-l="ver-alerta" data-id="${esc(a.alerta_id)}" class="row" style="gap:8px;margin-bottom:9px;align-items:flex-start"><span class="ponto" style="background:${a.gravidade === 'alta' ? '#E5533D' : '#F2A93B'}"></span><div><b>${esc(nomeAlerta(a.tipo))}</b><br><span class="sub">${esc(nomeVend(a.vendedor, a.vendedor_nome))} · ${esc(quandoL(a.criado_em))}</span></div></a>`).join('') || '<div class="sub">Nada aberto.</div>'}
 ${abertos.length > 5 ? `<a href="#lider/atencao" class="sub">e mais ${abertos.length - 5}…</a>` : ''}</div></div>`;
   const mes = r._mes || (st.periodo === 'mes' ? r.periodo : null);
   const proj = `<div class="card dark"><div class="k">Projeção do mês</div><div class="n">${e.projecao_mes == null ? '—' : fmt(e.projecao_mes)} <small>de ${fmt(e.meta_mes)}</small></div>
@@ -358,6 +358,14 @@ ${htmlMarcadores(v, { atributo: 'data-l', acao: 'venda-doc', travado: !temCampos
 }
 
 // ---------- Atenção ----------
+// 0.8.5: o tipo é a chave gravada na planilha e não muda; na tela, o nome pede conferência em vez de acusar.
+const NOME_ALERTA = {
+  'Visita marcada sem ir': 'Retorno marcado sem registro',
+  'Visita registrada sem passar no endereço': 'Visita a confirmar: rota longe do endereço',
+  'Check-in fora do endereço': 'Check-in a confirmar: longe do endereço',
+  'Check-in fora do endereço (aparelho da gestão)': 'Check-in a confirmar: longe do endereço (aparelho da gestão)',
+};
+export const nomeAlerta = (t) => NOME_ALERTA[t] || String(t || '');
 const ICONE_ALERTA = (t) => (/cpf/i.test(t) ? 'alert-circle' : /telefone/i.test(t) ? 'copy' : /aparelho|celular/i.test(t) ? 'device-mobile-off' : /visita/i.test(t) ? 'calendar-x' : /contato|vence|vida/i.test(t) ? 'hourglass-high' : /interna/i.test(t) ? 'arrows-exchange' : 'alert-triangle');
 function telaAtencao() {
   const st = L.atencao;
@@ -369,11 +377,11 @@ function telaAtencao() {
 <div class="seg2" role="group" aria-label="Quais alertas">${[['aberto', 'Abertos'], ['resolvido', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<button type="button" data-l="alertas-status" data-v="${k}" aria-pressed="${st.status === k}">${t}</button>`).join('')}</div></div></div>`;
   if (!st.lista) return topo + (estadoCarga(st, 'recarregar') || carregando);
   const porTipo = {};
-  lista.forEach((a) => { porTipo[a.tipo] = (porTipo[a.tipo] || 0) + 1; });
+  lista.forEach((a) => { const t = nomeAlerta(a.tipo); porTipo[t] = (porTipo[t] || 0) + 1; });
   const tipos = Object.entries(porTipo);
   const cartoes = lista.map((a) => `<button type="button" class="card" data-l="ver-alerta" data-id="${esc(a.alerta_id)}" style="display:block;width:100%;padding:0;overflow:hidden;margin-bottom:10px;text-align:left;${st.sel === a.alerta_id ? 'box-shadow:0 0 0 2px #0F3D2E,0 2px 12px rgba(15,61,46,.07)' : ''}">
 <div style="height:5px;background:${a.status !== 'aberto' ? '#CBD6C8' : a.gravidade === 'alta' ? '#E5533D' : '#F2A93B'}"></div>
-<div class="alerta-item"><span style="color:${a.gravidade === 'alta' ? '#A8301F' : '#8A5A00'}">${ic(ICONE_ALERTA(a.tipo))}</span><div style="flex:1;min-width:0"><b style="font-size:14.5px">${esc(a.tipo)}</b><div class="sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nomeVend(a.vendedor, a.vendedor_nome))} · ${esc(quandoL(a.criado_em))}${a.status !== 'aberto' ? ' · resolvido' : ''}</div></div>${ic('chevron-right')}</div></button>`).join('') || '<div class="card vazio">Nenhum alerta aqui.</div>';
+<div class="alerta-item"><span style="color:${a.gravidade === 'alta' ? '#A8301F' : '#8A5A00'}">${ic(ICONE_ALERTA(a.tipo))}</span><div style="flex:1;min-width:0"><b style="font-size:14.5px">${esc(nomeAlerta(a.tipo))}</b><div class="sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nomeVend(a.vendedor, a.vendedor_nome))} · ${esc(quandoL(a.criado_em))}${a.status !== 'aberto' ? ' · resolvido' : ''}</div></div>${ic('chevron-right')}</div></button>`).join('') || '<div class="card vazio">Nenhum alerta aqui.</div>';
   const resumo = tipos.length ? `<div class="card" style="margin-top:4px"><div class="lbl">Por tipo</div><table><tbody>${tipos.map(([t, n]) => `<tr><td>${esc(t)}</td><td><b>${n}</b></td></tr>`).join('')}<tr class="total"><td>Total</td><td>${lista.length}</td></tr></tbody></table>${tipos.length > 1 ? `<div class="note">${tipos.map(([, n]) => n).join(' + ')} = ${lista.length}</div>` : ''}</div>` : '';
   const a = lista.find((x) => x.alerta_id === st.sel) || lista[0];
   return topo + estadoCarga(st, 'recarregar') + `<div class="grid g2c" style="align-items:start"><div>${cartoes}${resumo}</div>${a ? detalheAlerta(a) : '<div class="card vazio">Sem alerta selecionado.</div>'}</div>`;
@@ -382,14 +390,14 @@ function telaAtencao() {
 function detalheAlerta(a) {
   const caixa = (k, v) => `<div class="caixa"><div class="k">${k}</div><b>${v}</b></div>`;
   return `<div class="card ficha" style="padding:20px 22px"><div class="row" style="justify-content:space-between"><div class="lbl" style="margin:0">Alerta selecionado</div><span class="tag ${a.status !== 'aberto' ? 't-g' : a.gravidade === 'alta' ? 't-q' : 't-m'}">${a.status !== 'aberto' ? 'resolvido' : esc(a.gravidade === 'media' ? 'média' : a.gravidade)}</span></div>
-<div style="font-size:21px;font-weight:700;margin:8px 0 4px">${esc(a.tipo)}</div>
+<div style="font-size:21px;font-weight:700;margin:8px 0 4px">${esc(nomeAlerta(a.tipo))}</div>
 <div class="sub" style="font-size:14px">${esc(a.texto || '')}</div>
 <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:14px;gap:8px">${caixa('Vendedor', esc(`${nomeVend(a.vendedor, a.vendedor_nome) || '—'}${a.vendedor ? ` · ${a.vendedor}` : ''}`))}${caixa('Aberto em', esc(quandoL(a.criado_em)))}
 ${a.status !== 'aberto' ? caixa('Resolvido', esc(`${quandoL(a.resolvido_em)} · ${a.resolvido_por || ''}`)) + (a.nota ? caixa('Nota', esc(a.nota)) : '') : ''}</div>
 ${a.lead_id ? `<div class="row" style="margin-top:14px"><button type="button" class="btn b-out" data-l="ver-lead" data-id="${esc(a.lead_id)}">${ic('list-search')} Ver lead</button></div>` : ''}
 ${a.status === 'aberto' ? `<label class="lbl" for="l-nota" style="display:block;margin-top:16px">Nota (o que foi feito)</label><div class="campo claro"><textarea id="l-nota" rows="2" placeholder="Ex.: conversei com o vendedor; endereço corrigido"></textarea></div>
 <div class="row" style="margin-top:12px"><button type="button" class="btn b-dark" data-l="resolver-alerta" data-id="${esc(a.alerta_id)}">${ic('circle-check')} Marcar como resolvido</button></div>` : ''}
-<div class="note">Alerta de fraude e de conflito vai só para o líder. Resolver não muda o lead: use "Ver lead" para agir nele.</div></div>`;
+<div class="note">O alerta é um pedido de conferência, não uma conclusão, e só o líder vê. Resolver não muda o lead: use "Ver lead" para agir nele.</div></div>`;
 }
 
 // ---------- Vendedores ----------

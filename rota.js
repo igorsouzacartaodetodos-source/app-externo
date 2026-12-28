@@ -202,12 +202,114 @@ export function textoPonto(pts, blocos, k) {
 const TIPO_REG = { visita: 'Visita', porta: 'Visita', lead: 'Lead novo', lead_novo: 'Lead novo', venda: 'Venda', checkin: 'Check-in', check_in: 'Check-in' };
 export const textoRegistro = (r) => String(r.texto || TIPO_REG[r.tipo] || r.tipo || 'registro');
 
+// ---------- Sentido da rota: ida e volta na mesma rua (contrato 20) ----------
+const SETAS = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'];
+/** Sentido em que ele andava no ponto k: { seta, nome }. Parado (menos de 15 m na janela) = null. */
+export function sentidoNoPonto(pts, k, lim = null) {
+  const a = pts[Math.max(lim ? lim.i : 0, k - 1)]; const z = pts[Math.min(lim ? lim.j : pts.length - 1, k + 1)];
+  if (dist(a, z) < 15) return null;
+  const n = (Math.round(Math.atan2(z.y - a.y, z.x - a.x) / (Math.PI / 4)) + 8) % 8;
+  return { seta: SETAS[n], nome: ['leste', 'nordeste', 'norte', 'noroeste', 'oeste', 'sudoeste', 'sul', 'sudeste'][n] };
+}
+/** Linha só para o desenho: tira o tremor do GPS (Douglas-Peucker em metros), sem mexer nos cálculos. */
+export function linhaDesenho(pts, tol = 12) {
+  if (pts.length <= 2) return pts.slice();
+  const fica = new Set([0, pts.length - 1]); const pilha = [[0, pts.length - 1]];
+  while (pilha.length) {
+    const [a, b] = pilha.pop(); let m = -1; let im = -1;
+    for (let i = a + 1; i < b; i++) { const d = noSegmento(pts[i], pts[a], pts[b]).d; if (d > m) { m = d; im = i; } }
+    if (m > tol) { fica.add(im); pilha.push([a, im], [im, b]); }
+  }
+  return pts.filter((_, i) => fica.has(i));
+}
+function noSegmento(p, a, b) {
+  const dx = b.x - a.x; const dy = b.y - a.y; const c = dx * dx + dy * dy;
+  const u = c ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / c)) : 0;
+  return { d: Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy), u };
+}
+/** Desloca a linha (pixels da tela, y para baixo) para a direita de quem anda: ida e volta ficam lado a lado. */
+export function deslocarLinha(px, d) {
+  const p = px.filter((q, i) => !i || Math.hypot(q.x - px[i - 1].x, q.y - px[i - 1].y) > 0.5);
+  if (p.length < 2) return p;
+  const nor = [];
+  for (let i = 1; i < p.length; i++) { const dx = p[i].x - p[i - 1].x; const dy = p[i].y - p[i - 1].y; const h = Math.hypot(dx, dy); nor.push({ x: -dy / h, y: dx / h }); }
+  return p.map((q, i) => {
+    const a = nor[Math.max(0, i - 1)]; const b = nor[Math.min(nor.length - 1, i)];
+    let x = a.x + b.x; let y = a.y + b.y; const h = Math.hypot(x, y);
+    if (h < 0.3) { x = a.x; y = a.y; } else { x /= h; y /= h; } // meia-volta: usa o lado do trecho que chega
+    return { x: q.x + x * d, y: q.y + y * d };
+  });
+}
+/** Setas de sentido ao longo da linha (pixels): [{x, y, graus}], uma a cada `passo`; linha curta ganha uma no meio. */
+export function setasDaLinha(px, passo = 90) {
+  let total = 0; for (let i = 1; i < px.length; i++) total += Math.hypot(px[i].x - px[i - 1].x, px[i].y - px[i - 1].y);
+  if (total < 24) return [];
+  const n = Math.max(1, Math.floor(total / passo)); const cada = total / n; const out = [];
+  let alvo = cada / 2; let soma = 0;
+  for (let i = 1; i < px.length; i++) {
+    const dx = px[i].x - px[i - 1].x; const dy = px[i].y - px[i - 1].y; const h = Math.hypot(dx, dy);
+    while (h && alvo <= soma + h && out.length < n) { const u = (alvo - soma) / h; out.push({ x: px[i - 1].x + dx * u, y: px[i - 1].y + dy * u, graus: Math.round(Math.atan2(dy, dx) * 180 / Math.PI) }); alvo += cada; }
+    soma += h;
+  }
+  return out;
+}
+/**
+ * Todas as vezes em que ele passou no lugar apontado, em ordem de horário: [{ ms, k, b }] (k = ponto mais próximo,
+ * b = bloco). px = os pontos da rota em pixels; so = índice do bloco isolado (ou null). Passagem nova = mais de 3 min depois.
+ */
+export function passagensNoLugar(px, pts, blocos, cp, tol = 18, so = null) {
+  const achados = [];
+  blocos.forEach((b, n) => {
+    if (b.tipo === 'buraco' || (so != null && so !== n)) return;
+    for (let k = b.i + 1; k <= b.j; k++) {
+      const { d, u } = noSegmento(cp, px[k - 1], px[k]);
+      if (d > tol) continue;
+      achados.push({ ms: pts[k - 1].em + (pts[k].em - pts[k - 1].em) * u, k: u < 0.5 ? k - 1 : k, b: n, d });
+    }
+  });
+  achados.sort((p, q) => p.ms - q.ms);
+  const out = []; let fim = -Infinity;
+  for (const a of achados) {
+    const u = out[out.length - 1];
+    if (u && (a.ms - fim <= 3 * 60000 || (u.b === a.b && blocos[a.b].tipo === 'parada'))) { if (a.d < u.d) Object.assign(u, a); } else out.push({ ...a });
+    fim = a.ms;
+  }
+  return out;
+}
+
 // ---------- HTML (tudo escapado) ----------
+/** Balão do lugar apontado. Uma passagem = o horário; mais de uma = a lista, para escolher qual. */
+export function htmlBalaoPassagens(lista, pts, blocos, { fixo = false, isolado = false } = {}) {
+  const linha = (p) => {
+    const b = blocos[p.b];
+    if (b.tipo === 'parada') return { h: `${hm(b.de)} → ${hm(b.ate)}`, t: `parado ${fmtMin(dur(b))}` };
+    const s = sentidoNoPonto(pts, p.k, b); const v = velocidadeNoPonto(pts, p.k, b);
+    return { h: hm(p.ms), t: `${s ? `${s.seta} sentido ${s.nome} · ` : ''}${Math.round(v) < 1 ? 'quase parado' : `${Math.round(v)} km/h, ${nomeVel(v)}`}` };
+  };
+  const MAX = 6; const vis = lista.slice(0, MAX);
+  const bt = (p, txt) => `<button type="button" class="rb-bt" data-rk="${p.b}">${txt}</button>`;
+  if (lista.length === 1) {
+    const x = linha(lista[0]);
+    return `<b>${esc(x.h)}</b>${esc(x.t.charAt(0).toUpperCase() + x.t.slice(1))}${fixo && !isolado ? bt(lista[0], 'Ver só este trecho') : ''}`;
+  }
+  return `<b>Passou aqui ${lista.length} vezes</b>${vis.map((p, i) => {
+    const x = linha(p); const txt = `<span class="rb-n">${i + 1}ª</span> <strong>${esc(x.h)}</strong> · ${esc(x.t)}`;
+    return fixo && !isolado ? bt(p, txt) : `<span class="rb-l">${txt}</span>`;
+  }).join('')}${lista.length > MAX ? `<span class="rb-l">e mais ${lista.length - MAX}: aproxime o mapa para separar</span>` : ''}${fixo || isolado ? '' : '<span class="rb-dica">Clique para escolher uma</span>'}`;
+}
+/** Barra do trecho isolado: qual é, anterior, próximo e a volta para a rota inteira. */
+export function htmlFoco(blocos, k) {
+  const b = blocos[k]; if (!b) return '';
+  const nome = b.tipo === 'parada' ? 'Parada' : b.tipo === 'buraco' ? (b.almoco ? 'Almoço' : 'Sem sinal') : 'Trecho';
+  const det = b.tipo === 'trecho' ? `${fmtKm(b.km)} km · ${nomeVel(b.kmh)}` : fmtMin(dur(b));
+  const seta = (d, t, s) => `<button type="button" class="mf-s" data-foco="${d}" aria-label="${t}"${blocos[k + d] ? '' : ' disabled'}>${s}</button>`;
+  return `${seta(-1, 'Anterior', '‹')}<span class="mf-t"><b>${esc(hm(b.de))} → ${esc(hm(b.ate))}</b><span>${k + 1} de ${blocos.length} · ${nome} · ${esc(det)}</span></span>${seta(1, 'Próximo', '›')}<button type="button" class="mf-v" data-foco="tudo">Ver rota inteira</button>`;
+}
 const MOTIVOS = {
   gps_desligado: 'GPS desligado', sem_permissao: 'sem permissão de localização', economia_bateria: 'economia de bateria',
   sem_internet: 'sem internet', servico_parado: 'app parado', reiniciou: 'celular reiniciou', hora_mexida: 'hora do celular mexida', almoco: 'almoço',
 };
-const motivoTxt = (m) => (m ? MOTIVOS[m] || String(m).replace(/_/g, ' ') : 'sem motivo informado');
+const motivoTxt = (m) => (m ? MOTIVOS[m] || String(m).replace(/_/g, ' ') : 'motivo não identificado');
 
 /** Balão de um bloco (parada, trecho ou buraco) em HTML. semRegistros = servidor sem a lista. */
 export function htmlBalaoBloco(b, { semRegistros = false } = {}) {
