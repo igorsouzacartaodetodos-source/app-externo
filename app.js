@@ -6,7 +6,7 @@ import { ic } from './icones.js';
 import {
   E, iniciar, aoMudar, carteira, lead, ativos, pendentes, registrar, sincronizar, entrar, sair, mensagemLogin,
   checarTelefone, lembrarBairro, lembrarCanal, lembrarSub, descartar, corrigirLeadNovo, ehLider, MEIOS, MOTIVOS_PERDA, MOTIVO_OUTRO,
-  pedirArmazenamentoPersistente, definirPlataforma, quandoMudarRota, idFinal,
+  pedirArmazenamentoPersistente, definirPlataforma, quandoMudarRota, horarioRota, idFinal,
   linkCadastro, montarIndicacao, RELACOES, normTipoVenda, online, ruasDoDia, guardarRuasDoDia,
   quandoConfirmar, dispensarConfirmacoes, RESULTADOS_REG, retornoCompleto, consultasAtivas, consultasDoVendedor, atualizarConsultas, regularizacaoAtiva,
   minhasVendas, marcarDocs,
@@ -15,7 +15,7 @@ import { htmlMinhasVendas, mesDe } from './vendas.js';
 import { ligarTeclado } from './teclado.js';
 import { ligarElastico } from './elastico.js';
 import { novaConsulta, dadosPaciente, htmlFolhaConsulta, montarPedidoConsulta, clinicasDe, idadeDe, htmlListaConsultas, htmlAproveitarVisita } from './consultas.js';
-import { mensagemErro } from './api.js';
+import { mensagemErro, chamar } from './api.js';
 import {
   memoriaPortas, temPortas, portaPorMatricula, ruaDaMemoria, buscarPortas, buscarCpf, registrarPorta, registrarRua, leadDaPorta, RESULTADOS_PORTA,
   buscarPortasRua, ruaCarregada, cpfVisto,
@@ -902,9 +902,25 @@ function abrirCorrecaoVenda(seq) {
 // ---------- Rota em segundo plano (APK, contrato 12; nativo.js) ----------
 // No navegador comum rotaDisponivel() é false: nada aparece e nada é chamado.
 async function ligarRotaSeVendedor() {
-  if (DEMO || !E.sessao || ehLider() || !rotaDisponivel()) return;
+  if (DEMO || !rotaDisponivel()) return;
+  if (!E.sessao || ehLider()) return ligarRotaLider();
   // A sessão leva o token e, se o servidor mandou, inicio/fim/dias_sem_rota (login e sync).
   await iniciarRota(E.sessao);
+  await atualizarRota();
+}
+/**
+ * 0.8.6 (21): líder que vende também envia a rota (o servidor aceita com ROTA_LIDER = sim; só a gestão vê).
+ * Usa a sessão do sistema do líder guardada NESTE aparelho: quem entrou só para ajudar no celular de um vendedor não a tem.
+ */
+async function ligarRotaLider() {
+  const sl = await E.db.get('sessao_lider');
+  if (!sl || !sl.token || !sl.lider || !sl.lider.vende) return;
+  let hor = (await E.db.get('rota_lider')) || {};
+  const r = await chamar('sync', { token: sl.token, eventos: [] }); // só leitura: horário e feriados de agora
+  if (r && r.ok) { hor = horarioRota(r); await E.db.set('rota_lider', hor); }
+  const agora = await E.db.get('sessao_lider');
+  if (!agora || agora.token !== sl.token) return; // saiu ou trocou de conta enquanto a rede respondia
+  await iniciarRota({ token: sl.token, vendedor: { chave: String(sl.lider.chave || '').toUpperCase() }, ...hor });
   await atualizarRota();
 }
 async function atualizarRota() {
@@ -1699,6 +1715,9 @@ async function comecar() {
   if (!DEMO) {
     pedirArmazenamentoPersistente().then(() => { if (rota.nome === 'eu') desenhar(); });
     quandoMudarRota(() => ligarRotaSeVendedor()); // horário ou dias sem rota mudaram no servidor
+    window.addEventListener('cdt-lider-entrou', () => ligarRotaSeVendedor()); // 21
+    window.addEventListener('cdt-sessao-lider', () => ligarRotaSeVendedor()); // 21: sessão vencida e renovada
+    window.addEventListener('cdt-lider-saiu', () => { if (!E.sessao) pararRota().then(() => { rotaEstado = null; }); }); // 21
     sincronizar('abrir');
     window.addEventListener('online', () => { senhaAdiada = false; desenhar(); sincronizar('online'); });
     window.addEventListener('offline', () => desenhar());

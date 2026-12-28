@@ -542,5 +542,5 @@ function configParadaDemo(d) {
     return erro('dados_invalidos', 'Raio de 10 a 150 m e tempo de 5 a 60 min, em números inteiros.');
   }
   PARADA_DEMO.raio_m = Number(d.raio_m); PARADA_DEMO.min = Number(d.min);
-  return { ok: true, versao: '0.8.5', parada: { ...PARADA_DEMO }, servidor_em: isoLocal() };
+  return { ok: true, versao: '0.8.6', parada: { ...PARADA_DEMO }, servidor_em: isoLocal() };
 }

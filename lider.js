@@ -1059,6 +1059,7 @@ const ACOES = {
     if (!confirm('Sair do sistema do líder neste aparelho?')) return;
     if (ehLider()) await sairCarteira();
     await sairLider('', { apagarGuardado: true });
+    window.dispatchEvent(new CustomEvent('cdt-lider-saiu')); // 21: desliga a rota do líder neste celular
   },
   async 'minha-carteira'() { await abrirCarteira('#carteira'); },
   async lancar() { await abrirCarteira('#mais'); },
@@ -1344,7 +1345,10 @@ document.addEventListener('submit', async (e) => {
     // I13: celular com conta ou fila de VENDEDOR = líder entrou para ajudar: a sessão não fica guardada no aparelho
     // (some ao fechar o app). No celular do próprio líder continua guardada.
     const celularDeVendedor = (EV.sessao && !ehLider()) || (EV.fila.length && !ehLider());
-    if (!L.demo && !celularDeVendedor) await L.db.set('sessao_lider', L.sessao);
+    if (!L.demo && !celularDeVendedor) {
+      await L.db.set('sessao_lider', L.sessao);
+      window.dispatchEvent(new CustomEvent('cdt-lider-entrou')); // 21: no APK, liga a rota do líder que vende
+    }
     location.hash = '#lider/hoje';
   }
 });
