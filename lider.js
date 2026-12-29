@@ -138,6 +138,7 @@ export async function iniciarLider({ db, demo }) {
     preselecionarMapa(new URLSearchParams(location.search).get('vsel'));
   }
   else L.sessao = (await db.get('sessao_lider')) || null;
+  if (!demo) await G().apagarAntigo(); // 0.8.8 (23)
 }
 
 async function sairLider(motivo = '', { apagarGuardado = false } = {}) {

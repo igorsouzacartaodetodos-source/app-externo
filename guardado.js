@@ -3,7 +3,9 @@
 // Nada de CPF completo no guardado: a ficha com CPF continua só pela rede.
 import { ic } from './icones.js';
 
-const PREFIXO = 'lg|';
+// 0.8.8 (23): 'lg2|'. O guardado de antes ('lg|') podia ter vendedor que o líder não vê mais: sai do aparelho ao abrir.
+const PREFIXO = 'lg2|';
+const PREFIXO_ANTIGO = 'lg|';
 /** Leituras guardadas (17.1 + 17.2). lider_portas_resumo só com nivel 'bairro'. */
 export const ACOES_GUARDADAS = new Set([
   'lider_painel', 'lider_leads', 'lider_alertas', 'lider_mapa', 'lider_portas_resumo',
@@ -68,6 +70,11 @@ export function criarGuardado(db) {
     async gravar(lider, acao, dados, resp, agora = Date.now()) {
       if (!ok() || !lider || !resp || !resp.ok || !guardavel(acao, dados)) return;
       try { await db.set(chaveGuardado(lider, acao, dados), { em: horaDoDado(resp, agora), resp: semCpf(resp) }); } catch (_) { /* aparelho cheio: segue sem guardar */ }
+    },
+    /** 0.8.8: apaga o guardado das versões anteriores. */
+    async apagarAntigo() {
+      if (!ok() || typeof db.chaves !== 'function') return;
+      try { for (const c of await db.chaves()) if (String(c).startsWith(PREFIXO_ANTIGO)) await db.del(c); } catch (_) { /* segue */ }
     },
     /** Apaga o guardado (sair: de todos; login: de todos menos o líder que entrou). */
     async apagarTudo(manterLider = '') {
